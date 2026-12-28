@@ -28,6 +28,7 @@ import argparse
 import json
 import os
 import random
+import shutil
 import signal
 import subprocess
 import sys
@@ -62,6 +63,7 @@ BURST_DIALOG = BASE / "burst_dialog.py"
 
 from settings_model import normalize, save_atomic
 
+INVALID_CONFIG_PATH = DATA_DIR / "config.invalid.json"
 RELAY = BASE / "relay_mac.py"
 RELAY_STATUS = DATA_DIR / "relay-status.json"
 
@@ -164,11 +166,22 @@ def icon_point_size(path: str) -> tuple[float, float]:
 class Config(dict):
     def __init__(self) -> None:
         saved = {}
+        self.unreadable = False
         if CONFIG_PATH.exists():
             try:
                 saved = json.loads(CONFIG_PATH.read_text(encoding="utf-8-sig"))
+                if not isinstance(saved, dict):
+                    raise ValueError("settings must be a JSON object")
             except Exception as exc:
-                log(f"config unreadable ({exc!r}) - using defaults")
+                # The file may have said Off or Observe only. Approving on defaults
+                # would override that choice, so wait for the user to turn it on.
+                self.unreadable = True
+                saved = {"enabled": False}
+                log(f"config unreadable ({exc!r}) - starting Off with defaults; copy kept as {INVALID_CONFIG_PATH.name}")
+                try:
+                    shutil.copy2(CONFIG_PATH, INVALID_CONFIG_PATH)
+                except OSError as error:
+                    log(f"could not keep the unreadable config: {error!r}")
         super().__init__(normalize(saved))
 
     def save(self) -> None:
@@ -376,6 +389,10 @@ class YesDev(rumps.App):
         nothing in this path is allowed to block (see _on_burst).
         """
         try:
+            if self.cfg.unreadable:
+                self.cfg.unreadable = False
+                self.notify(f"Settings could not be read, so {APP_NAME} is off. "
+                            "Check Settings, then turn it on from the menu.")
             self._poll_burst_dialog()
 
             # A burst pause is a speed bump, not a stop: re-arm on its own so a

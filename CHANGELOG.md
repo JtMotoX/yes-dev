@@ -61,6 +61,12 @@ open** shares one connection at `http://127.0.0.1:9335`, with its own profile,
 port, status row, log, and helper process. Both are off by default. Chrome and
 Edge behave as before. The macOS app does not support Brave yet.
 
+### macOS: unreadable settings no longer turn approvals on
+
+If `config.json` could not be read, the app used the defaults, which start
+approving, even if you had chosen Off or Observe only. It now starts Off, says
+so, and keeps a copy as `config.invalid.json`.
+
 ## 1.6.2 - 2026-10-29
 
 The concurrent relay now drains buffered startup events without treating a

@@ -130,6 +130,22 @@ class TraySettingsTests(unittest.TestCase):
                 self.assertIn("--exit-with-parent", args)
                 self.assertEqual(args[args.index("--parent-pid") + 1], str(tray.os.getpid()))
 
+    def test_unreadable_settings_start_off_and_are_kept(self):
+        kept = self.path.with_name("config.invalid.json")
+        with patch.object(tray, "INVALID_CONFIG_PATH", kept):
+            self.assertTrue(tray.Config()["enabled"])          # first run
+            for damaged in (b"{", b"", b"[]", b"\xff\xfe\x00", b'{"enabled": false'):
+                with self.subTest(damaged=damaged):
+                    self.path.write_bytes(damaged)
+                    cfg = tray.Config()
+                    self.assertFalse(cfg["enabled"])
+                    self.assertTrue(cfg.unreadable)
+                    self.assertEqual(kept.read_bytes(), damaged)
+                    cfg.save()
+                    again = tray.Config()
+                    self.assertFalse(again["enabled"])
+                    self.assertFalse(again.unreadable)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -64,7 +64,7 @@ format is not implemented by the macOS source app. See the
 |---|---|---|
 | Data root | `%LOCALAPPDATA%\YesDev\` | `~/Library/Application Support/YesDev/` |
 | Settings | `config.json` | `config.json` |
-| Copy of unreadable settings | `config.invalid.json` | Not used |
+| Copy of unreadable settings | `config.invalid.json` | `config.invalid.json` |
 | Approval records | `yes-dev.log` | `yes-dev.log` |
 | Tray events | `tray.log` | `tray.log` |
 | Worker recovery | `supervisor.log` | Not used |
