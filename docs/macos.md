@@ -37,7 +37,7 @@ Open **Settings… > Focus & connection**. All focus options are off by default.
 | Off | Approve the prompt without trying to return focus. |
 | Quiet focus | Detect a Chrome activation with a matching consent sheet and return focus to the previous app. |
 | Fast focus via local relay | Prepare a short focus-return window before a client connection triggers the prompt. Clients must use the relay address. |
-| Keep one Chrome connection open | With Fast focus, hold an approved Chrome connection and lend it to sequential clients. |
+| Keep one Chrome connection open | With Fast focus, hold an approved Chrome connection and share it among clients. |
 
 The focus helpers run only while approval is active. Turning approval off,
 pausing, or choosing Observe only stops the relay and disconnects its clients.
@@ -95,8 +95,11 @@ restore; recent input permits the connection without returning focus.
 
 On its own, fast focus still creates one consent prompt per client connection.
 Tick **Keep one Chrome connection open** in the same tab to stop that: the
-relay keeps the first approved connection open and lends it to one client at a
-time, reducing repeated prompts during sequential use. It also picks when: as soon as you open
+relay keeps the first approved connection open and shares it among clients, also
+at the same time. This needs Python 3.11 or later; on older versions clients take
+turns, and a second client at the same time gets its own prompt. Sharing has the
+[limits of the Windows relay](concurrent-relay.md#shared-state-and-limits): for
+example, Playwright needs `noDefaults: true`. The relay also picks when: as soon as you open
 Chrome yourself and it is in front with your hands off the keyboard and mouse
 for two seconds, the relay asks for the connection then, so the one prompt
 lands while you are already in Chrome and no agent triggers it later. If Chrome
@@ -117,16 +120,13 @@ a disconnect, which is when they were created with `disposeOnDetach: true`
 cleanup, or does not answer, the relay closes the held connection rather than
 hand the next client a browser in an unknown state; the next client then costs
 one prompt. While hold is on, `Browser.close` from any client ends that client,
-never your Chrome. A client that connects while the connection is in use gets
-its own connection and its own prompt. Chrome shows its "controlled by
-automated test software" banner for as long as the connection is held. Clients
-that need to work at the same time on one connection need the multiplexed proxy
-in [proxy design notes](planning/cdp-proxy.md), which is still a plan.
+never your Chrome. Chrome shows its "controlled by automated test software"
+banner for as long as the connection is held.
 
 ## Known limitations
 
-- The held connection is for Chrome and sequential reuse. A simultaneous client
-  gets a separate upstream connection and may need another approval. Direct
+- Before Python 3.11, the held connection is for sequential reuse: a simultaneous
+  client gets a separate upstream connection and may need another approval. Direct
   connections bypass the relay and do not get its reuse behavior.
 - The relay can close a held socket if client-state cleanup fails, so the next
   connection can need a new prompt. This is not a guarantee of one prompt forever.

@@ -13,6 +13,14 @@ to any callback that takes two arguments. The choice had no effect or raised an
 error, and no later setting could be saved until restart. 1.5.0 fixed the same
 fault in the Speed menu only. The tests now pick every choice in all four menus.
 
+### macOS: several clients can share the held connection at the same time
+
+**Keep one Chrome connection open** now uses the concurrent relay that Windows has
+used since 1.6.2, so a second client no longer needs its own prompt. It still opens
+the connection when you launch Chrome. The Windows limits apply: browser-wide
+changes are rejected, and Playwright needs `noDefaults: true`. It needs Python 3.11
+or later; older versions keep taking turns.
+
 ### Windows: closed tabs no longer lock a client out of the shared relay
 
 A browser never answers a call that was still open when its tab closed or its

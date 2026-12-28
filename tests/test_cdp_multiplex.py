@@ -199,6 +199,40 @@ class MultiplexTests(HeldRelayFixture):
         self.assertIn("error", reply)
         self.assertIn("result", await self.call(b, "Test.echo"))
 
+    async def test_prime_opens_one_connection_that_clients_then_share(self):
+        self.assertFalse(self.relay.open)
+        self.assertTrue(await self.relay.prime())
+        self.assertTrue(self.relay.open)
+        self.assertFalse(await self.relay.prime())
+        a, b = await self.client(), await self.client()
+        await self.call(a, "Test.echo")
+        await self.call(b, "Test.echo")
+        self.assertFalse(await self.relay.prime())
+        self.assertEqual((self.chrome.connections, self.focus.calls), (1, 1))
+
+    async def test_prime_after_a_browser_restart_opens_a_new_connection(self):
+        await self.relay.prime()
+        self.write_endpoint("/devtools/browser/restarted")
+        self.assertTrue(await self.relay.prime())
+        self.assertEqual(self.relay.endpoint.path, "/devtools/browser/restarted")
+        self.assertEqual(self.chrome.connections, 2)
+
+    async def test_prime_does_not_ask_twice_while_a_client_is_being_approved(self):
+        started, approve = asyncio.Event(), asyncio.Event()
+        real = self.relay.establish_endpoint
+        async def slow():
+            started.set()
+            await approve.wait()
+            return await real()
+        with patch.object(self.relay, "establish_endpoint", slow):
+            a = await self.client()
+            await started.wait()
+            self.assertTrue(self.relay.busy())
+            self.assertFalse(await self.relay.prime())
+            approve.set()
+            self.assertIn("result", await self.call(a, "Test.echo"))
+        self.assertEqual(self.chrome.connections, 1)
+
     async def attach(self, ws):
         return (await self.call(ws, "Target.attachToTarget", {"targetId": "page", "flatten": True}))["result"]["sessionId"]
 

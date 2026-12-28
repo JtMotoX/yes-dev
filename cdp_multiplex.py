@@ -67,6 +67,21 @@ class MultiplexRelay(Relay):
             self.reader = asyncio.create_task(self.read_upstream(self.upstream))
             self.status(hold=True, held=True, held_state="held", last_error="")
 
+    @property
+    def open(self):
+        return (self.upstream is not None and self.upstream.state is State.OPEN
+                and self.reader is not None and not self.reader.done())
+
+    def busy(self):
+        return self.lock.locked()
+
+    async def prime(self):
+        """Open the shared connection with no client waiting. False if it was already open."""
+        if self.busy() or (self.open and self.endpoint == read_endpoint(self.profile)):
+            return False
+        await self.ensure_upstream()
+        return True
+
     async def send_call(self, method, params, session=None, client=None, original=None):
         if len(self.pending) >= MAX_PENDING_CALLS:
             raise RuntimeError("Too many pending browser calls")

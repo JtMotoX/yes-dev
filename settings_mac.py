@@ -91,8 +91,8 @@ class SettingsWindow:
         self.checkbox(focus, "relay_hold", "Keep one browser connection open, so it asks once per launch", 22, 110)
         self.fields["relay_hold"].setToolTip_(
             "Chrome asks when you open it, while you are already in it, instead of when an agent "
-            "first connects. Clients take turns on that connection; a second client at the same "
-            "time gets its own connection and its own prompt. Chrome shows its automation banner "
+            "first connects. Clients share that connection, also at the same time (Python 3.11 or "
+            "later; before that they take turns). Chrome shows its automation banner "
             "for as long as the connection is held.")
         self.label(focus, "Saved connection address", 22, 80, 550, 22, bold=True)
         self.address = self.label(focus, "", 22, 49, 430, 26)

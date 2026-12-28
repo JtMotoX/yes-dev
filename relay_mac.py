@@ -198,7 +198,14 @@ class Status:
 async def run(args):
     status = Status(args.status_path)
     focus = MacFocus(args.profile, args.log_path.with_name("relay-focus.log"))
-    relay = Relay(args.profile, focus, args.port, status, hold=args.hold)
+    # The concurrent relay relies on asyncio.timeout, new in Python 3.11. Older
+    # versions keep lending the held connection to one client at a time.
+    if args.hold and sys.version_info >= (3, 11):
+        from cdp_multiplex import MultiplexRelay
+        relay = held = MultiplexRelay(args.profile, focus, args.port, status)
+    else:
+        relay = Relay(args.profile, focus, args.port, status, hold=args.hold)
+        held = relay.held
     stopping = asyncio.Event()
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
@@ -209,13 +216,13 @@ async def run(args):
     try:
         await relay.start()
         LOGGER.info("Listening at %s", relay.address)
-        if args.prime and relay.held is not None:
+        if args.prime and held is not None:
             def current_endpoint():
                 try:
                     return read_endpoint(args.profile)
                 except (OSError, ValueError):
                     return None
-            primer = LaunchPrimer(relay.held, current_endpoint,
+            primer = LaunchPrimer(held, current_endpoint,
                                   lambda endpoint: listener_pid(endpoint.port),
                                   front_pid_with_window, idle_seconds)
         while not stopping.is_set():
@@ -253,7 +260,8 @@ def main():
                          "parent is read at startup, which is too late if the parent has "
                          "already exited: the helper then records launchd and never stops")
     p.add_argument("--hold", action="store_true",
-                   help="keep one approved Chrome connection open and lend it to one client at a time")
+                   help="keep one approved Chrome connection open and share it among clients "
+                        "(one client at a time before Python 3.11)")
     p.add_argument("--prime", action="store_true",
                    help="with --hold, open that connection as soon as a newly started Chrome is "
                         "frontmost and idle, so no client triggers the prompt later")
