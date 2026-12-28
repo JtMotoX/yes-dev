@@ -60,9 +60,10 @@ class SettingsWindow:
         general = self.tab(tabs, "General")
         focus = self.tab(tabs, "Focus & connection")
         self.checkbox(general, "enabled", "Automatically approve debugging requests", 22, 345)
-        self.checkbox(general, "observe_only", "Observe only — record requests without approving", 22, 312)
-        self.checkbox(general, "include_edge", "Also approve Microsoft Edge requests", 22, 279)
-        self.checkbox(general, "start_at_login", "Start Yes, Dev when I log in", 22, 246)
+        self.checkbox(general, "observe_only", "Observe only — record requests without approving", 22, 317)
+        self.checkbox(general, "include_edge", "Also approve Microsoft Edge requests", 22, 289)
+        self.checkbox(general, "include_brave", "Also approve Brave requests", 22, 261)
+        self.checkbox(general, "start_at_login", "Start Yes, Dev when I log in", 22, 233)
         self.popup(general, "notify_style", "Approval notice", [
             ("Floating puffs", "puffs"), ("Toast card", "toast"), ("Silent", "none")], 208)
         self.number(general, "poll_ms", "Check interval", "milliseconds", 169)

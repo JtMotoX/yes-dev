@@ -88,10 +88,11 @@ except ImportError:
     )
 
 # Chrome variants. Edge is Chromium too and shows the same dialog; the tray adds
-# it to the bundle set when "Include Microsoft Edge" is on.
+# it to the bundle set when "Include Microsoft Edge" is on. Brave works the same way.
 CHROME_BUNDLES = ("com.google.Chrome", "com.google.Chrome.beta",
                   "com.google.Chrome.canary", "com.google.Chrome.dev")
 EDGE_BUNDLES = ("com.microsoft.edgemac", "com.microsoft.edgemac.beta")
+BRAVE_BUNDLES = ("com.brave.Browser", "com.brave.Browser.beta", "com.brave.Browser.nightly")
 
 # Match the dialog by title, the approve button by an anchored label. The anchor
 # is not fussiness: web pages carry their own "Allow" buttons (permission chips,
@@ -294,10 +295,11 @@ class Engine:
     def __init__(self, observe: bool = False, poll_ms: int = POLL_MS_DEFAULT,
                  include_edge: bool = False, log_path: Path = LOG_PATH,
                  exit_with_parent: bool = False, diagnostics: bool = False,
-                 parent_pid: int = 0) -> None:
+                 parent_pid: int = 0, include_brave: bool = False) -> None:
         self.observe = observe
         self.poll_s = max(0.05, poll_ms / 1000.0)
-        self.bundles = CHROME_BUNDLES + (EDGE_BUNDLES if include_edge else ())
+        self.bundles = (CHROME_BUNDLES + (EDGE_BUNDLES if include_edge else ())
+                        + (BRAVE_BUNDLES if include_brave else ()))
         self.log_path = Path(log_path)
         self.approved = 0
         self.exit_with_parent = exit_with_parent
@@ -856,6 +858,7 @@ def main(argv=None) -> int:
     ap.add_argument("--once", action="store_true", help="one sweep then exit")
     ap.add_argument("--interval-ms", type=int, default=POLL_MS_DEFAULT)
     ap.add_argument("--include-edge", action="store_true")
+    ap.add_argument("--include-brave", action="store_true")
     ap.add_argument("--log-path", default=str(LOG_PATH))
     ap.add_argument("--exit-with-parent", action="store_true",
                     help="stop as soon as the launching process goes away; the "
@@ -872,7 +875,8 @@ def main(argv=None) -> int:
     engine = Engine(observe=args.observe, poll_ms=args.interval_ms,
                     include_edge=args.include_edge, log_path=Path(args.log_path),
                     exit_with_parent=args.exit_with_parent,
-                    diagnostics=args.diagnostics, parent_pid=args.parent_pid)
+                    diagnostics=args.diagnostics, parent_pid=args.parent_pid,
+                    include_brave=args.include_brave)
     if args.once:
         if not is_trusted():
             engine.log("NOT trusted for Accessibility - results will be empty.", "ERROR")

@@ -94,7 +94,11 @@ class Guard:
         self.opts = opts
         self.log_path = Path(opts.log_path)
         self.watch_pids = set(opts.watch_pid or [])
-        self.bundles = set(wm.CHROME_BUNDLES) | (set(wm.EDGE_BUNDLES) if opts.include_edge else set())
+        self.bundles = set(wm.CHROME_BUNDLES)
+        if opts.include_edge:
+            self.bundles.update(wm.EDGE_BUNDLES)
+        if opts.include_brave:
+            self.bundles.update(wm.BRAVE_BUNDLES)
         # The supervisor's pid when it passed one; see watcher_mac.Engine.
         self.parent_pid = getattr(opts, "parent_pid", 0) or os.getppid()
         self.restores = 0
@@ -275,6 +279,7 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Yes, Dev macOS focus guard")
     ap.add_argument("--log-path", default=str(GUARD_LOG))
     ap.add_argument("--include-edge", action="store_true")
+    ap.add_argument("--include-brave", action="store_true")
     ap.add_argument("--quiet-s", type=float, default=QUIET_S,
                     help="seconds without user input before an activation counts as the browser's own")
     ap.add_argument("--exit-with-parent", action="store_true",

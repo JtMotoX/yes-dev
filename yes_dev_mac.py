@@ -240,6 +240,8 @@ class YesDev(rumps.App):
             args.append("--observe")
         if self.cfg["include_edge"]:
             args.append("--include-edge")
+        if self.cfg["include_brave"]:
+            args.append("--include-brave")
         if self.cfg.get("diagnostics"):
             args.append("--diagnostics")
 
@@ -307,6 +309,8 @@ class YesDev(rumps.App):
         args = [sys.executable, str(FOCUS_GUARD), "--exit-with-parent", "--parent-pid", str(os.getpid())]
         if self.cfg["include_edge"]:
             args.append("--include-edge")
+        if self.cfg["include_brave"]:
+            args.append("--include-brave")
         try:
             self.guard = subprocess.Popen(args, stdout=subprocess.DEVNULL,
                                           stderr=subprocess.DEVNULL)
@@ -652,7 +656,7 @@ class YesDev(rumps.App):
             self.paused_reason = self.resume_at = self.allow_until = None
             self.recent.clear()
         restart = any(old.get(key) != values.get(key) for key in
-                      ("poll_ms", "observe_only", "include_edge", "diagnostics"))
+                      ("poll_ms", "observe_only", "include_edge", "include_brave", "diagnostics"))
         if not values["enabled"] or self.paused_reason:
             self.stop_engine()
         elif restart or not self.engine_running():

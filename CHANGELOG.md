@@ -59,7 +59,12 @@ Brave shows the same consent prompt as Chrome. It now has the options that Edge
 has: **Include Brave** approves its prompts, and **Keep one Brave connection
 open** shares one connection at `http://127.0.0.1:9335`, with its own profile,
 port, status row, log, and helper process. Both are off by default. Chrome and
-Edge behave as before. The macOS app does not support Brave yet.
+Edge behave as before.
+
+### macOS: approve Brave requests
+
+**Also approve Brave requests** in Settings works like the Edge option, for the
+approval engine and Quiet focus. It is off by default.
 
 ### macOS: unreadable settings no longer turn approvals on
 

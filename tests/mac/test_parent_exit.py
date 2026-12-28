@@ -48,7 +48,7 @@ class EngineParentTests(unittest.TestCase):
 
 class GuardParentTests(unittest.TestCase):
     def guard(self, parent_pid):
-        opts = SimpleNamespace(log_path=os.devnull, watch_pid=[GONE], include_edge=False,
+        opts = SimpleNamespace(log_path=os.devnull, watch_pid=[GONE], include_edge=False, include_brave=False,
                                quiet_s=0.5, require_sheet=True, exit_with_parent=True,
                                parent_pid=parent_pid)
         return focus_guard_mac.Guard(opts)

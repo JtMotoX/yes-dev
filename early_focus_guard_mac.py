@@ -361,7 +361,7 @@ def main():
     parser.add_argument("--parent-pid", type=int, default=0,
                         help="the relay's pid, passed by the relay; see watcher_mac.py")
     opts = parser.parse_args()
-    opts.watch_pid, opts.include_edge = [opts.browser_pid], False
+    opts.watch_pid, opts.include_edge, opts.include_brave = [opts.browser_pid], False, False
     app = NSRunningApplication.runningApplicationWithProcessIdentifier_(opts.browser_pid)
     browser = identity(app)
     if browser is None or str(app.bundleIdentifier()) not in normal.wm.CHROME_BUNDLES:

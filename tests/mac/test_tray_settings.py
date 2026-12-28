@@ -119,6 +119,24 @@ class TraySettingsTests(unittest.TestCase):
         self.assertIsNone(self.app.relay)
         start.assert_not_called()      # hold is a relay setting; the engine keeps running
 
+    def test_each_browser_is_passed_only_when_included(self):
+        for start in (self.app.start_engine, self.app.start_guard):
+            for edge, brave in ((False, False), (True, False), (False, True), (True, True)):
+                with self.subTest(helper=start.__name__, edge=edge, brave=brave), \
+                     patch.object(tray.subprocess, "Popen") as popen, patch.object(self.app, "sync_guard"):
+                    self.app.proc = self.app.guard = None
+                    self.app.cfg.update(include_edge=edge, include_brave=brave)
+                    start()
+                    args = popen.call_args.args[0]
+                    self.assertEqual(("--include-edge" in args, "--include-brave" in args), (edge, brave))
+
+    def test_including_brave_restarts_the_engine(self):
+        self.app.proc = Mock()
+        self.app.proc.poll.return_value = None
+        with patch.object(self.app, "start_engine") as start, patch.object(self.app, "sync_guard"):
+            self.app.apply_settings({**self.app.cfg, "include_brave": True}, False)
+        start.assert_called_once_with()
+
     def test_every_helper_is_told_the_trays_own_pid(self):
         self.app.cfg.update(relay_enabled=True, quiet_focus=True)
         for start in (self.app.start_engine, self.app.start_guard, self.app.start_relay):

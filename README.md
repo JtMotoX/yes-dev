@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  Approve Chrome, Edge, and (on Windows) Brave remote-debugging prompts from your tray or menu bar.
+  Approve Chrome, Edge, and Brave remote-debugging prompts from your tray or menu bar.
 </p>
 
 Yes, Dev answers matching **Allow remote debugging?** prompts so local automation
@@ -68,7 +68,7 @@ The Windows tray exposes approval settings directly. On macOS, they are in
 | **Pause on burst** | Set a rate limit and choose whether to ask or pause silently. |
 | **Observe only** | Log matching dialogs without approving them. |
 | **Include Microsoft Edge** | Include Edge consent dialogs. |
-| **Include Brave** | Include Brave consent dialogs. Windows only. |
+| **Include Brave** | Include Brave consent dialogs. |
 | **Open startup/exit records** | Windows lifecycle diagnostics. |
 
 ### Share one connection per browser on Windows
