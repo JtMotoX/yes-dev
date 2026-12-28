@@ -72,8 +72,9 @@ async def front_pid_with_window():
     front = re.search(rb"ASN:[0-9a-fx-]+", await _output("/usr/bin/lsappinfo", "front"))
     if front is None:
         return None
-    match = re.search(rb'"pid"=(\d+)', await _output("/usr/bin/lsappinfo", "info", "-only", "pid",
-                                                      front.group(0).decode()))
+    # Printed as "pid"=123 before macOS 27, and as pid = 123 since.
+    match = re.search(rb'(?:"pid"|\bpid)\s*=\s*(\d+)', await _output("/usr/bin/lsappinfo", "info", "-only", "pid",
+                                                                   front.group(0).decode()))
     if match is None:
         return None
     active = int(match.group(1))

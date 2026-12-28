@@ -88,6 +88,12 @@ relay failed with "Operation not permitted" or asked you to enable remote
 debugging. It now names the switch to turn on. The setup guide covers both
 permissions that macOS 27 needs.
 
+### macOS 27: connect when the browser opens again
+
+macOS 27 changed how `lsappinfo` prints a process ID, so the relay never saw the
+browser in front. **Keep one Chrome connection open** then waited for the first
+client instead of asking when you open the browser. Both formats now work.
+
 ## 1.6.2 - 2026-10-29
 
 The concurrent relay now drains buffered startup events without treating a
