@@ -31,7 +31,9 @@ approved Chrome socket open while the feature is enabled.
 The tray consumes persisted `[ACTION]` records for the approval count, notices,
 and burst guard. A returned action API call alone is not a confirmed approval.
 The tray owns configuration and the disarm timer. Changing an engine startup
-option restarts that engine. See [troubleshooting](troubleshooting.md#logs-and-settings)
+option restarts that engine. If the Windows tray cannot stop an engine, it says so
+and keeps trying; it does not show Off or start another engine until the first
+one has exited. See [troubleshooting](troubleshooting.md#logs-and-settings)
 for current log locations and retention; they do not all use one rotation policy.
 
 The common approval settings use the same keys and defaults on both platforms.

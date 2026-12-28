@@ -125,9 +125,9 @@ def log(message: str) -> None:
         pass
 
 
-def run_hidden(args: list[str]) -> subprocess.CompletedProcess:
+def run_hidden(args: list[str], timeout: float | None = None) -> subprocess.CompletedProcess:
     return subprocess.run(
-        args, creationflags=CREATE_NO_WINDOW, capture_output=True, text=True
+        args, creationflags=CREATE_NO_WINDOW, capture_output=True, text=True, timeout=timeout
     )
 
 
@@ -227,6 +227,7 @@ class YesDev:
         self._puffs = None            # built on first use; Tk costs a thread
         self.lifecycle = None
         self._reported_engine_exit = None
+        self._stop_failed = False     # told to stop, but still running
         self.relay = RelayManager(BASE, DATA_DIR, log=log, multiplex=True)
         self.edge_relay = RelayManager(BASE, DATA_DIR / "edge-relay", log=log, multiplex=True)
         self._relay_status = ""
@@ -312,23 +313,45 @@ class YesDev:
         self.disarm_at = datetime.now() + timedelta(minutes=mins) if mins else None
         self.paused_reason = None
 
-    def stop_engine(self) -> None:
+    def stop_engine(self) -> bool:
+        """Stop the engine and its workers. False means it is still running.
+
+        A failed stop keeps the process, so the tray cannot report Off or start a
+        second engine while the first one still approves. The monitor tries again.
+        """
         if self.proc is not None and self.proc.poll() is None:
-            if self.lifecycle:
+            if self.lifecycle and not self._stop_failed:
                 self.lifecycle.event("engine_stop_requested", pid=self.proc.pid)
             # Kill the tree: PowerShell may outlive a plain terminate().
-            run_hidden(["taskkill", "/PID", str(self.proc.pid), "/T", "/F"])
+            try:
+                done = run_hidden(["taskkill", "/PID", str(self.proc.pid), "/T", "/F"], timeout=5)
+                detail = f"taskkill code={done.returncode} {done.stderr.strip()}"
+            except (OSError, subprocess.TimeoutExpired) as exc:
+                detail = repr(exc)
+            try:
+                code = self.proc.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                if not self._stop_failed:
+                    self._stop_failed = True
+                    log(f"engine did not stop pid={self.proc.pid}: {detail}; trying again")
+                    if self.lifecycle:
+                        self.lifecycle.event("engine_stop_failed", pid=self.proc.pid, detail=detail)
+                    self.notify(f"{APP_NAME} could not stop approving yet and will keep trying. "
+                                "Choose Quit to stop it now.")
+                return False
             if self.lifecycle:
-                self.lifecycle.event("engine_stopped", pid=self.proc.pid, code=self.proc.poll(), expected=True)
+                self.lifecycle.event("engine_stopped", pid=self.proc.pid, code=code, expected=True)
+        self._stop_failed = False
         self.proc = None
         self.disarm_at = None
+        return True
 
     def restart_engine(self) -> None:
         """Apply an option that the engine reads only at startup."""
         if self.cfg["enabled"] and not self.paused_reason:
-            self.stop_engine()
-            time.sleep(0.4)   # let the global mutex release
-            self.start_engine()
+            if self.stop_engine():    # otherwise the monitor stops it, then starts the new one
+                time.sleep(0.4)       # let the global mutex release
+                self.start_engine()
 
     # ---------- background loop ----------
 
@@ -350,6 +373,9 @@ class YesDev:
                 self.cfg.unreadable = False
                 self.notify(f"Settings could not be read, so {APP_NAME} is off. "
                             "Check the options, then turn it on from the tray.")
+            if self._stop_failed and self.stop_engine():
+                log("engine stopped after another attempt")
+                self.refresh()
 
             # A burst pause is a speed bump, not a stop: re-arm on its own so a
             # busy stretch never leaves agents waiting on a human again.
@@ -488,6 +514,8 @@ class YesDev:
     # ---------- tray plumbing ----------
 
     def state(self) -> str:
+        if self._stop_failed:
+            return "still approving, trying to stop"
         if self.paused_reason:
             return f"paused ({self.paused_reason})"
         if not self.cfg["enabled"]:
@@ -497,7 +525,7 @@ class YesDev:
         return "on"
 
     def color(self) -> tuple[int, int, int]:
-        if self.paused_reason:
+        if self.paused_reason or self._stop_failed:
             return (218, 54, 51)          # red
         if not self.cfg["enabled"]:
             return (140, 140, 140)        # grey

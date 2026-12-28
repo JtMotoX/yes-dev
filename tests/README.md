@@ -104,6 +104,12 @@ To check damaged, mistyped, and unwritable settings files:
 python -m unittest discover -s tests -p test_windows_settings.py -v
 ```
 
+To check that Off is shown only after the approval engine has exited:
+
+```powershell
+python -m unittest discover -s tests -p test_windows_engine_stop.py -v
+```
+
 The main Windows test runner also runs these, the supervisor scheduler tests, and a
 four-writer log test. To run just the scheduler tests:
 

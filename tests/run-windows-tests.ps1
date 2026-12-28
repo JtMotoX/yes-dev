@@ -15,6 +15,8 @@ $probe=Join-Path $ResultDirectory 'argv-probe.ps1'
 if($LASTEXITCODE) { throw 'Speed menu tests failed' }
 & $Python -m unittest discover -s $PSScriptRoot -p test_windows_settings.py -v
 if($LASTEXITCODE) { throw 'Settings tests failed' }
+& $Python -m unittest discover -s $PSScriptRoot -p test_windows_engine_stop.py -v
+if($LASTEXITCODE) { throw 'Engine stop tests failed' }
 & $Python -m unittest discover -s $PSScriptRoot -p test_watcher_supervisor.py -v
 if($LASTEXITCODE) { throw 'Supervisor scheduler tests failed' }
 & $Python -m unittest discover -s $PSScriptRoot -p test_windows_runtime.py -v

@@ -37,6 +37,16 @@ tray starts Off, says so, and keeps a copy as `config.invalid.json`.
 A list or object as `notify_style` or `burst_action` no longer prevents startup.
 These are F02 and F03 in [#19](https://github.com/dev-newb/yes-dev/issues/19).
 
+### Windows: Off is shown only after the approval engine has stopped
+
+The tray ignored the result of `taskkill`. If it failed, the tray showed Off,
+Observe only, or a pause while the old engine kept approving, and it no longer
+held the process needed to try again. The tray now waits for the engine to exit.
+If it does not, the status says it is still approving, the failure is logged and
+shown once, and the tray tries again every second. Changed options start a new
+engine only after the old one has exited. This is F01 in
+[#19](https://github.com/dev-newb/yes-dev/issues/19).
+
 ## 1.6.2 - 2026-10-29
 
 The concurrent relay now drains buffered startup events without treating a
