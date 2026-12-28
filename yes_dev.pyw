@@ -329,8 +329,11 @@ class YesDev:
         if getattr(self, "lifecycle", None):
             self.lifecycle.event("engine_started", pid=self.proc.pid)
 
+        # A restarted engine keeps the time already set. Turning approvals on, or
+        # choosing a new time, is what starts a new countdown.
         mins = int(self.cfg["arm_minutes"] or 0)
-        self.disarm_at = datetime.now() + timedelta(minutes=mins) if mins else None
+        if mins and self.disarm_at is None:
+            self.disarm_at = datetime.now() + timedelta(minutes=mins)
         self.paused_reason = None
 
     def stop_engine(self) -> bool:
@@ -363,7 +366,6 @@ class YesDev:
                 self.lifecycle.event("engine_stopped", pid=self.proc.pid, code=code, expected=True)
         self._stop_failed = False
         self.proc = None
-        self.disarm_at = None
         return True
 
     def restart_engine(self) -> None:
@@ -407,11 +409,11 @@ class YesDev:
                 self.notify(f"{APP_NAME} is back on")
 
             if self.cfg["enabled"] and not self.paused_reason:
-                if not self.engine_running():
-                    self.start_engine()          # first run, or engine died - restart it
                 if self.disarm_at and datetime.now() >= self.disarm_at:
                     self._pause("timer expired")
                     self.notify(f"Disarmed after {self.cfg['arm_minutes']} min")
+                elif not self.engine_running():
+                    self.start_engine()          # first run, or engine died - restart it
             self._read_log()
             self.sync_relay()
 
@@ -620,6 +622,10 @@ class YesDev:
             self.cfg["enabled"] = not self.cfg["enabled"]
             self.paused_reason = None
             self.resume_at = None
+            # Set here too: start_engine does nothing while an old engine
+            # that would not stop is still running.
+            mins = int(self.cfg["arm_minutes"] or 0) if self.cfg["enabled"] else 0
+            self.disarm_at = datetime.now() + timedelta(minutes=mins) if mins else None
             self.allow_until = None
             self.recent.clear()
             self.save_config()

@@ -110,6 +110,12 @@ To check that Off is shown only after the approval engine has exited:
 python -m unittest discover -s tests -p test_windows_engine_stop.py -v
 ```
 
+To check that only turning approvals on or choosing a time restarts the countdown:
+
+```powershell
+python -m unittest discover -s tests -p test_windows_disarm_timer.py -v
+```
+
 The main Windows test runner also runs these, the supervisor scheduler tests, and a
 four-writer log test. To run just the scheduler tests:
 

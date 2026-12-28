@@ -5,6 +5,13 @@ measured - the numbers are from this repo's own runs, not estimates.
 
 ## Unreleased
 
+### Windows: restarting the engine no longer extends Stay on for
+
+A crash, a burst pause, or a changed option such as Speed restarts the approval
+engine, and each restart also started the countdown again, so one hour could become
+much longer. The time now stays as set until you turn approvals off and on or choose
+a new time.
+
 ### macOS: keep the browser open and connected (off by default)
 
 With **Keep one browser connection open** on, the new **Keep the browser open and

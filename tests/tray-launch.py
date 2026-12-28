@@ -29,7 +29,7 @@ env = {
 exec(compile(ast.Module(body=[method], type_ignores=[]), '<tray-start-engine>', 'exec'), env)
 results = []
 for edge, brave, observe in [(False, False, False), (True, False, False), (False, True, False), (True, True, True)]:
-    instance = SimpleNamespace(engine_running=lambda: False,
+    instance = SimpleNamespace(engine_running=lambda: False, disarm_at=None,
         cfg={'include_edge': edge, 'include_brave': brave, 'poll_ms': 250, 'observe_only': observe, 'arm_minutes': 0})
     env['start_engine'](instance)
     args = calls[-1]['args']
