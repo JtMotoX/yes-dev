@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  Approve Chrome and Edge remote-debugging prompts from your tray or menu bar.
+  Approve Chrome, Edge, and (on Windows) Brave remote-debugging prompts from your tray or menu bar.
 </p>
 
 Yes, Dev answers matching **Allow remote debugging?** prompts so local automation
@@ -24,7 +24,7 @@ the tool requesting access. Enable it only when that tradeoff suits your machine
 
 1. Download the Windows ZIP and **extract the whole folder** to a permanent location.
 2. Open `YesDev.exe`. Keep the `app` and `runtime` folders beside it.
-3. Use the tray menu to enable Edge, change settings, or choose **Start at login**.
+3. Use the tray menu to enable Edge or Brave, change settings, or choose **Start at login**.
 
 Python, Tcl/Tk, and the app dependencies are included. You do not need to install
 Python or pip. The package requires Windows 10/11 x64, Windows PowerShell 5.1,
@@ -68,6 +68,7 @@ The Windows tray exposes approval settings directly. On macOS, they are in
 | **Pause on burst** | Set a rate limit and choose whether to ask or pause silently. |
 | **Observe only** | Log matching dialogs without approving them. |
 | **Include Microsoft Edge** | Include Edge consent dialogs. |
+| **Include Brave** | Include Brave consent dialogs. Windows only. |
 | **Open startup/exit records** | Windows lifecycle diagnostics. |
 
 ### Share one connection per browser on Windows
@@ -77,6 +78,8 @@ browser. Enable **Options > Keep one Chrome connection open** and/or
 **Keep one Edge connection open**, then point your CDP tools at
 `http://127.0.0.1:9333` for Chrome or `http://127.0.0.1:9334` for Edge.
 To approve Edge prompts automatically, also select **Include Microsoft Edge**.
+Brave works the same way: **Keep one Brave connection open**,
+`http://127.0.0.1:9335`, and **Include Brave**.
 
 The first client can need an approval. Later clients share that connection,
 including concurrent clients. Direct browser connections do not use the relay.
@@ -86,7 +89,7 @@ Browsers stay open. Windows focus restoration is not included.
 
 ### Approval defaults
 
-Defaults on both platforms: approval on, Observe only off, Edge off, 250 ms
+Defaults on both platforms: approval on, Observe only off, Edge and Brave off, 250 ms
 checks, floating puffs, no disarm timer, and a 60-approvals-per-minute burst limit.
 Existing installations retain their saved settings.
 
@@ -133,7 +136,7 @@ Do not delete the data folder to update the app.
 ## If approval stops
 
 Check that the tray is present, **On** is enabled, and the app is not observing
-or paused. Check the timer and Edge setting. With no disarm timer, inactivity
+or paused. Check the timer and the Edge or Brave setting. With no disarm timer, inactivity
 should not close the app.
 
 Windows records worker stalls in `supervisor.log` and session details under

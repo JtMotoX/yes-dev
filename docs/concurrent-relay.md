@@ -1,26 +1,30 @@
-# Concurrent Chrome and Edge relay on Windows
+# Concurrent Chrome, Edge, and Brave relay on Windows
 
 Windows **v1.6.2** includes concurrent CDP sharing in the
 [ready-to-run ZIP](https://github.com/dev-newb/yes-dev/releases/download/v1.6.2/YesDev-1.6.2-windows-x64.zip)
 and source package. Each browser has one upstream WebSocket and its own local
-port. Several clients can use each port at the same time. Both options are off
-by default. The existing `relay_hold` setting selects concurrent Chrome sharing.
+port. Several clients can use each port at the same time. All options are off
+by default. Brave was added after v1.6.2. The existing `relay_hold` setting selects concurrent Chrome sharing.
 The macOS relay keeps its existing behavior.
 
 ## Set up the browser connections
 
 1. Enable remote debugging in each browser that you want to use:
-   `chrome://inspect/#remote-debugging` or `edge://inspect/#remote-debugging`.
-2. In the tray, select **Options > Keep one Chrome connection open** and/or
-   **Options > Keep one Edge connection open**.
-3. To let Yes, Dev approve Edge prompts, also select **Include Microsoft Edge**.
-   Without this option, approve the first Edge prompt yourself.
+   `chrome://inspect/#remote-debugging`, `edge://inspect/#remote-debugging`, or
+   `brave://inspect/#remote-debugging`.
+2. In the tray, select **Options > Keep one Chrome connection open**,
+   **Options > Keep one Edge connection open**, and/or
+   **Options > Keep one Brave connection open**.
+3. To let Yes, Dev approve Edge or Brave prompts, also select **Include Microsoft
+   Edge** or **Include Brave**. Without it, approve that browser's first prompt
+   yourself.
 4. Configure each client to use its relay address:
 
 | Browser | Default address | User Data directory |
 | --- | --- | --- |
 | Chrome | `http://127.0.0.1:9333` | `%LOCALAPPDATA%\Google\Chrome\User Data` |
 | Edge | `http://127.0.0.1:9334` | `%LOCALAPPDATA%\Microsoft\Edge\User Data` |
+| Brave | `http://127.0.0.1:9335` | `%LOCALAPPDATA%\BraveSoftware\Brave-Browser\User Data` |
 
 Use the User Data root that contains `DevToolsActivePort`, not `Default` or
 `Profile 1`. The relay does not start a browser or change its settings.
@@ -42,13 +46,16 @@ app again. Do this only when you are ready to stop the current relay clients.
   "relay_port": 9333,
   "edge_relay_hold": true,
   "edge_relay_profile": "C:\\Users\\YOUR_NAME\\AppData\\Local\\Microsoft\\Edge\\User Data",
-  "edge_relay_port": 9334
+  "edge_relay_port": 9334,
+  "brave_relay_hold": true,
+  "brave_relay_profile": "C:\\Users\\YOUR_NAME\\AppData\\Local\\BraveSoftware\\Brave-Browser\\User Data",
+  "brave_relay_port": 9335
 }
 ```
 
-Use different ports for Chrome and Edge. A port conflict reports an error; it
-does not stop the program that owns the port. Invalid Edge settings disable
-only the Edge relay. Existing Chrome settings retain their key names.
+Use a different port for each browser. A port conflict reports an error; it
+does not stop the program that owns the port. Invalid Edge or Brave settings
+disable only that browser's relay. Existing Chrome settings retain their key names.
 
 ## Route Codex through the relay
 
@@ -104,7 +111,8 @@ Use `/mcp` to check server status, then select the tools for the required
 browser. See [Claude Code's MCP guide](https://code.claude.com/docs/en/mcp).
 The upstream [Chrome DevTools MCP project](https://github.com/ChromeDevTools/chrome-devtools-mcp)
 officially supports Chrome. The tested Edge basic operations work, but this
-does not establish support for every MCP tool on Edge.
+does not establish support for every MCP tool on Edge. The same applies to
+Brave, which uses `http://127.0.0.1:9335` in these examples.
 
 ## Direct CDP libraries
 
@@ -116,7 +124,7 @@ download behavior and permissions.
 ```javascript
 const browser = await playwright.chromium.connectOverCDP(
   'http://127.0.0.1:9333', {noDefaults: true});
-// Use 9334 for Edge. browser.close() disconnects this Playwright connection.
+// Use 9334 for Edge or 9335 for Brave. browser.close() disconnects this Playwright connection.
 await browser.close();
 
 const other = await puppeteer.connect({browserURL: 'http://127.0.0.1:9334'});
@@ -140,7 +148,7 @@ sessions (`flatten: true`) for attach and auto-attach commands.
   `disposeOnDetach` is always enabled for new contexts. Tabs created in the
   shared default context remain open. Page edits are not undone.
 - `Browser.close` disconnects only that client. Use browser controls to exit
-  Chrome or Edge.
+  Chrome, Edge, or Brave.
 - Browser commands that change shared settings, including default-context
   downloads and permissions, are rejected. Download and permission commands
   are allowed for a context created by the calling client. `Tracing`, `Security`, and `SystemInfo`
@@ -160,9 +168,9 @@ sessions (`flatten: true`) for attach and auto-attach commands.
 - Only loopback application requests are accepted. Requests with an Origin
   header or an unexpected Host header are rejected.
 
-The two status rows show active client counts. Chrome uses `relay.log` and
-`relay-runs` under `%LOCALAPPDATA%\YesDev`. Edge uses the same names under its
-`edge-relay` subdirectory. Off, pause, Observe only, and Quit stop both helpers.
+The three status rows show active client counts. Chrome uses `relay.log` and
+`relay-runs` under `%LOCALAPPDATA%\YesDev`. Edge and Brave use the same names under
+`edge-relay` and `brave-relay`. Off, pause, Observe only, and Quit stop all helpers.
 Each checkbox stops only its own helper. Browser processes remain running.
 
 ## Validation

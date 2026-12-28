@@ -57,16 +57,17 @@ the old source files; it does not require deleting the user data folder.
 
 ## Share one connection per browser
 
-Version 1.6.2 includes independent Chrome and Edge relays. Several clients can
+Chrome, Edge, and Brave have independent relays. Several clients can
 share each browser's upstream connection at the same time.
 
-1. Enable remote debugging at `chrome://inspect/#remote-debugging` or
-   `edge://inspect/#remote-debugging`.
-2. Select **Options > Keep one Chrome connection open** and/or
-   **Keep one Edge connection open** in the tray. Select **Include Microsoft
-   Edge** as well if Yes, Dev should approve Edge prompts.
-3. Connect your browser tool to `http://127.0.0.1:9333` for Chrome or
-   `http://127.0.0.1:9334` for Edge.
+1. Enable remote debugging at `chrome://inspect/#remote-debugging`,
+   `edge://inspect/#remote-debugging`, or `brave://inspect/#remote-debugging`.
+2. Select **Options > Keep one Chrome connection open**, **Keep one Edge
+   connection open**, and/or **Keep one Brave connection open** in the tray.
+   Select **Include Microsoft Edge** or **Include Brave** as well if Yes, Dev
+   should approve that browser's prompts.
+3. Connect your browser tool to `http://127.0.0.1:9333` for Chrome,
+   `http://127.0.0.1:9334` for Edge, or `http://127.0.0.1:9335` for Brave.
 
 The default Chrome User Data directory is
 `%LOCALAPPDATA%\Google\Chrome\User Data`. It must contain Chrome's
@@ -74,10 +75,12 @@ The default Chrome User Data directory is
 quit Yes, Dev, change `relay_profile` or `relay_port`, then restart it.
 
 Edge defaults to `%LOCALAPPDATA%\Microsoft\Edge\User Data`; its configuration
-keys are `edge_relay_profile` and `edge_relay_port`.
+keys are `edge_relay_profile` and `edge_relay_port`. Brave defaults to
+`%LOCALAPPDATA%\BraveSoftware\Brave-Browser\User Data`, with the keys
+`brave_relay_profile` and `brave_relay_port`.
 
 The first client can need an approval. Later clients share that connection,
-including concurrent clients. Both relays are off by default and stop on Off,
+including concurrent clients. All relays are off by default and stop on Off,
 pause, Observe only, Quit, or loss of the parent tray process. Browsers stay open.
 Connection loss or failed cleanup can require a new approval.
 

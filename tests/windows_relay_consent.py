@@ -86,9 +86,11 @@ async def run(args, report):
     supervisor_text = supervisor_text.replace(marker, 'Global\\\\YesDevRelayTest_' + uuid.uuid4().hex)
     (copy / 'watcher_supervisor.py').write_text(supervisor_text, encoding='utf-8')
     (copy / 'watcher.ps1').write_bytes((args.repo / 'watcher.ps1').read_bytes())
-    chrome_path = (Path(os.environ['PROGRAMFILES']) / 'Google/Chrome/Application/chrome.exe'
-                   if args.browser == 'chrome' else
-                   Path(os.environ['PROGRAMFILES(X86)']) / 'Microsoft/Edge/Application/msedge.exe')
+    chrome_path = {
+        'chrome': Path(os.environ['PROGRAMFILES']) / 'Google/Chrome/Application/chrome.exe',
+        'msedge': Path(os.environ['PROGRAMFILES(X86)']) / 'Microsoft/Edge/Application/msedge.exe',
+        'brave': Path(os.environ['PROGRAMFILES']) / 'BraveSoftware/Brave-Browser/Application/brave.exe',
+    }[args.browser]
     browser = supervisor = helper = None
     browser_job = None
     handles = []
@@ -222,7 +224,7 @@ def main():
     parser.add_argument('--repo', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--interval', type=int, choices=(150, 250, 750), default=250)
-    parser.add_argument('--browser', choices=('chrome', 'msedge'), default='chrome')
+    parser.add_argument('--browser', choices=('chrome', 'msedge', 'brave'), default='chrome')
     parser.add_argument('--multiplex', action='store_true')
     args = parser.parse_args()
     report = {'passed': False, 'checks': [], 'scope': 'real consent UI on an isolated Windows desktop'}

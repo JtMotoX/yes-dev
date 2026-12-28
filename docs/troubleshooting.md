@@ -11,7 +11,8 @@
 3. Check the disarm timer. With **Until I turn it off**, inactivity should not
    close the app. A burst question left unanswered stops approval until enabled
    again. **Stop silently** pauses and resumes after about a minute.
-4. For Edge, enable **Include Microsoft Edge**. On macOS, also check the
+4. For Edge, enable **Include Microsoft Edge**. For Brave on Windows, enable
+   **Include Brave**. On macOS, also check the
    Accessibility permission for the interpreter that is actually running.
 5. Read recent logs. Check their timestamps; a successful approval from yesterday
    does not describe the current process.
@@ -102,6 +103,7 @@ already connected. The first client opens that connection. **Held** means the
 browser connection is open for reuse. In v1.6.2, concurrent clients share it.
 Browser restart, connection loss, or failed cleanup can require another approval.
 For Edge, use its separate option, port 9334, and the log under `edge-relay`.
+For Brave, use its option, port 9335, and the log under `brave-relay`.
 [Complete setup and limits](concurrent-relay.md)
 
 ## Connection mode and focus

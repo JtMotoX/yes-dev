@@ -30,8 +30,10 @@ class RelayTrayTests(unittest.TestCase):
         self.addCleanup(self.paths.stop)
         self.manager = Mock()
         self.edge_manager = Mock()
-        self.manager.status_text.return_value = 'Chrome relay: off'
-        factory = patch.object(self.module, 'RelayManager', side_effect=[self.manager, self.edge_manager])
+        self.brave_manager = Mock()
+        for manager in (self.manager, self.edge_manager, self.brave_manager):
+            manager.status_text.return_value = 'Relay: off'
+        factory = patch.object(self.module, 'RelayManager', side_effect=[self.manager, self.edge_manager, self.brave_manager])
         factory.start()
         self.addCleanup(factory.stop)
         self.app = self.module.YesDev()
@@ -125,6 +127,64 @@ class RelayTrayTests(unittest.TestCase):
         for port in (True, '9334', 80, 65536):
             self.module.CONFIG_PATH.write_text(json.dumps({'edge_relay_hold': True, 'edge_relay_port': port}))
             self.assertFalse(self.module.Config()['edge_relay_hold'])
+
+    def test_brave_has_its_own_controls_and_starts_off(self):
+        options = next(item for item in self.app.build_menu().items if item.text == 'Options').submenu
+        items = {item.text: item for item in options.items}
+        hold, include = items['Keep one Brave connection open'], items['Include Brave']
+        self.assertFalse(hold.checked)
+        self.assertFalse(include.checked)
+        with patch.object(self.app, 'restart_engine') as restart:
+            hold(None)
+            restart.assert_not_called()
+            self.brave_manager.sync.assert_called_with(True, self.app.cfg['brave_relay_profile'], 9335)
+            self.assertFalse(self.manager.sync.call_args.args[0])
+            self.assertFalse(self.edge_manager.sync.call_args.args[0])
+            include(None)
+            restart.assert_called_once_with()
+        self.assertTrue(hold.checked and include.checked)
+        saved = json.loads(self.module.CONFIG_PATH.read_text())
+        self.assertTrue(saved['brave_relay_hold'] and saved['include_brave'])
+        self.assertFalse(saved['include_edge'])
+        self.app.stop_relay('test')
+        self.brave_manager.stop.assert_called_once_with('test')
+
+    def test_each_browser_is_approved_only_when_included(self):
+        for edge, brave, expected in ((False, False, 'chrome'), (True, False, 'chrome,msedge'),
+                                      (False, True, 'chrome,brave'), (True, True, 'chrome,msedge,brave')):
+            with self.subTest(expected=expected):
+                self.app.cfg.update(include_edge=edge, include_brave=brave)
+                self.app.proc = None
+                with patch.object(self.module.subprocess, 'Popen', return_value=Mock(pid=1)) as launch:
+                    self.app.start_engine()
+                arguments = launch.call_args.args[0]
+                self.assertEqual(arguments[arguments.index('-BrowserProcess') + 1], expected)
+
+    def test_brave_validation_and_port_collisions(self):
+        def load(**values):
+            self.module.CONFIG_PATH.write_text(json.dumps(values))
+            return self.module.Config()
+        for port in (True, '9335', 80, 65536):
+            cfg = load(brave_relay_hold=True, brave_relay_port=port)
+            self.assertFalse(cfg['brave_relay_hold'])
+            self.assertEqual(cfg['brave_relay_port'], 9335)
+        self.assertFalse(load(brave_relay_hold=True, brave_relay_profile=[])['brave_relay_hold'])
+        holds = ('relay_hold', 'edge_relay_hold', 'brave_relay_hold')
+        for shared, kept in (({'brave_relay_port': 9333}, [True, True, False]),
+                             ({'brave_relay_port': 9334}, [True, True, False]),
+                             ({'edge_relay_port': 9333, 'brave_relay_port': 9333}, [True, False, False]),
+                             ({}, [True, True, True])):
+            with self.subTest(shared=shared):
+                cfg = load(**dict.fromkeys(holds, True), **shared)
+                self.assertEqual([cfg[hold] for hold in holds], kept)
+        # A port is only taken by a relay that is on.
+        self.assertTrue(load(brave_relay_hold=True, brave_relay_port=9333)['brave_relay_hold'])
+
+    def test_a_port_shared_after_startup_stays_with_the_earlier_browser(self):
+        self.app.cfg.update(relay_hold=False, edge_relay_hold=True, brave_relay_hold=True, brave_relay_port=9334)
+        self.app.sync_relay()
+        self.assertTrue(self.edge_manager.sync.call_args.args[0])
+        self.assertFalse(self.brave_manager.sync.call_args.args[0])
 
     def test_chrome_control_failure_does_not_prevent_edge_control(self):
         self.app.cfg['edge_relay_hold'] = True

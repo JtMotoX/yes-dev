@@ -31,7 +31,7 @@ try {
     }
     [IO.File]::WriteAllText((Join-Path $copy 'watcher.ps1'), $worker, [Text.Encoding]::UTF8)
     $log = Join-Path $ResultDirectory 'watcher.log'
-    $launchArgs = '"{0}" -IntervalMs {1} -LogPath "{2}" -BrowserProcess chrome,msedge -ParentPid {3}' -f (Join-Path $copy 'watcher_supervisor.py'),$config.interval,$log,$PID
+    $launchArgs = '"{0}" -IntervalMs {1} -LogPath "{2}" -BrowserProcess chrome,msedge,brave -ParentPid {3}' -f (Join-Path $copy 'watcher_supervisor.py'),$config.interval,$log,$PID
     if ($config.observe) { $launchArgs += ' -Observe' }
     $supervisor = Start-Process -FilePath $config.python -ArgumentList $launchArgs -WindowStyle Hidden -PassThru -RedirectStandardError (Join-Path $ResultDirectory 'supervisor-stderr.txt')
     $cancel = New-Object Threading.CancellationTokenSource
@@ -39,8 +39,10 @@ try {
     $connects = @()
     foreach ($spec in @(
         @{name='chrome';exe=(Join-Path $env:ProgramFiles 'Google\Chrome\Application\chrome.exe')},
-        @{name='edge';exe=(Join-Path ${env:ProgramFiles(x86)} 'Microsoft\Edge\Application\msedge.exe')}
+        @{name='edge';exe=(Join-Path ${env:ProgramFiles(x86)} 'Microsoft\Edge\Application\msedge.exe')},
+        @{name='brave';optional=$true;exe=(Join-Path $env:ProgramFiles 'BraveSoftware\Brave-Browser\Application\brave.exe')}
     )) {
+        if ($spec.optional -and -not (Test-Path -LiteralPath $spec.exe)) { continue }
         $profile = Join-Path $ResultDirectory ($spec.name + '-profile')
         New-Item -ItemType Directory -Path $profile -Force | Out-Null
         $state = @{devtools=@{remote_debugging=@{'user-enabled'=$true}};intl=@{app_locale=$config.language}}
@@ -75,7 +77,7 @@ try {
         Start-Sleep -Seconds 8
         if (@($connects | Where-Object IsCompleted).Count) { throw 'Observe mode completed a connection' }
         if ((Get-Content $log -Raw) -match '\[ACTION\]') { throw 'Observe mode emitted an approval' }
-        [void]$results.Add('observe mode leaves both browsers pending with no ACTION events')
+        [void]$results.Add('observe mode leaves every browser pending with no ACTION events')
     } else {
         $deadline = [datetime]::UtcNow.AddSeconds(40)
         while (@($connects | Where-Object {-not $_.IsCompleted}).Count -gt 0 -and [datetime]::UtcNow -lt $deadline) {

@@ -81,6 +81,7 @@ DEFAULTS = {
     "observe_only": False,
     "poll_ms": 250,
     "include_edge": False,
+    "include_brave": False,
     # How routine approvals are announced: "puffs", "toast" or "none".
     # Warnings (burst guard, auto-disarm) always use a toast - they carry text.
     "notify_style": "puffs",
@@ -99,6 +100,9 @@ DEFAULTS = {
     "edge_relay_hold": False,
     "edge_relay_profile": str(Path(os.environ.get("LOCALAPPDATA", Path.home())) / "Microsoft" / "Edge" / "User Data"),
     "edge_relay_port": 9334,
+    "brave_relay_hold": False,
+    "brave_relay_profile": str(Path(os.environ.get("LOCALAPPDATA", Path.home())) / "BraveSoftware" / "Brave-Browser" / "User Data"),
+    "brave_relay_port": 9335,
 }
 
 BURST_WINDOW = 60.0    # seconds
@@ -190,20 +194,23 @@ class Config(dict):
             self["relay_port"] = DEFAULTS["relay_port"]
             self["relay_hold"] = False
             log("relay disabled: relay_port must be an integer between 1024 and 65535")
-        self["edge_relay_hold"] = self.get("edge_relay_hold") is True
-        if (not isinstance(self.get("edge_relay_profile"), str)
-                or not self["edge_relay_profile"].strip()):
-            self["edge_relay_profile"] = DEFAULTS["edge_relay_profile"]
-            self["edge_relay_hold"] = False
-            log("Edge relay disabled: invalid User Data directory")
-        if (type(self.get("edge_relay_port")) is not int
-                or not 1024 <= self["edge_relay_port"] <= 65535):
-            self["edge_relay_port"] = DEFAULTS["edge_relay_port"]
-            self["edge_relay_hold"] = False
-            log("Edge relay disabled: invalid port")
-        if self["relay_hold"] and self["edge_relay_hold"] and self["relay_port"] == self["edge_relay_port"]:
-            self["edge_relay_hold"] = False
-            log("Edge relay disabled: Chrome and Edge must use separate ports")
+        used = {self["relay_port"]: "Chrome"} if self["relay_hold"] else {}
+        for name in ("Edge", "Brave"):
+            hold, profile, port = (f"{name.lower()}_relay_{key}" for key in ("hold", "profile", "port"))
+            self[hold] = self.get(hold) is True
+            if not isinstance(self.get(profile), str) or not self[profile].strip():
+                self[profile] = DEFAULTS[profile]
+                self[hold] = False
+                log(f"{name} relay disabled: invalid User Data directory")
+            if type(self.get(port)) is not int or not 1024 <= self[port] <= 65535:
+                self[port] = DEFAULTS[port]
+                self[hold] = False
+                log(f"{name} relay disabled: invalid port")
+            if self[hold] and self[port] in used:
+                self[hold] = False
+                log(f"{name} relay disabled: {used[self[port]]} and {name} must use separate ports")
+            if self[hold]:
+                used[self[port]] = name
 
     def save(self) -> bool:
         try:
@@ -236,6 +243,7 @@ class YesDev:
         self._stop_failed = False     # told to stop, but still running
         self.relay = RelayManager(BASE, DATA_DIR, log=log, multiplex=True)
         self.edge_relay = RelayManager(BASE, DATA_DIR / "edge-relay", log=log, multiplex=True)
+        self.brave_relay = RelayManager(BASE, DATA_DIR / "brave-relay", log=log, multiplex=True)
         self._relay_status = ""
         self._relay_error = None
         self._quitting = False
@@ -247,12 +255,14 @@ class YesDev:
                    and not self._quitting)
         errors = []
         statuses = []
-        for manager, prefix in ((self.relay, ""), (self.edge_relay, "edge_")):
+        used = set()     # an earlier browser keeps a port that two of them share
+        for manager, prefix in ((self.relay, ""), (self.edge_relay, "edge_"), (self.brave_relay, "brave_")):
             try:
-                active = enabled and self.cfg[prefix + "relay_hold"]
-                if prefix and self.cfg["relay_hold"] and self.cfg["relay_port"] == self.cfg["edge_relay_port"]:
-                    active = False
-                manager.sync(bool(active), self.cfg[prefix + "relay_profile"], self.cfg[prefix + "relay_port"])
+                hold, port = self.cfg[prefix + "relay_hold"], self.cfg[prefix + "relay_port"]
+                active = enabled and hold and port not in used
+                if hold:
+                    used.add(port)
+                manager.sync(bool(active), self.cfg[prefix + "relay_profile"], port)
                 statuses.append(manager.status_text())
             except Exception as exc:
                 errors.append(f"{prefix}relay control error: {exc!r}")
@@ -270,7 +280,7 @@ class YesDev:
         self._relay_error = message
 
     def stop_relay(self, reason: str) -> None:
-        for manager in (self.relay, self.edge_relay):
+        for manager in (self.relay, self.edge_relay, self.brave_relay):
             try:
                 manager.stop(reason)
             except Exception as exc:
@@ -292,7 +302,11 @@ class YesDev:
     def start_engine(self) -> None:
         if self.engine_running():
             return
-        browsers = "chrome,msedge" if self.cfg["include_edge"] else "chrome"
+        browsers = "chrome"
+        if self.cfg["include_edge"]:
+            browsers += ",msedge"
+        if self.cfg["include_brave"]:
+            browsers += ",brave"
         args = [
             sys.executable, str(SUPERVISOR),
             "-IntervalMs", str(self.cfg["poll_ms"]),
@@ -738,17 +752,25 @@ class YesDev:
                   lambda _: self.toggle("edge_relay_hold")(),
                   checked=lambda _: self.cfg["edge_relay_hold"]),
                 I(lambda _: "Edge " + self.edge_relay.status_text(), None, enabled=False),
+                I("Keep one Brave connection open",
+                  lambda _: self.toggle("brave_relay_hold")(),
+                  checked=lambda _: self.cfg["brave_relay_hold"]),
+                I(lambda _: "Brave " + self.brave_relay.status_text(), None, enabled=False),
                 I("Observe only (log, don't click)",
                   lambda _: self.toggle("observe_only", restart=True)(),
                   checked=lambda _: self.cfg["observe_only"]),
                 I("Include Microsoft Edge",
                   lambda _: self.toggle("include_edge", restart=True)(),
                   checked=lambda _: self.cfg["include_edge"]),
+                I("Include Brave",
+                  lambda _: self.toggle("include_brave", restart=True)(),
+                  checked=lambda _: self.cfg["include_brave"]),
             )),
             M.SEPARATOR,
             I("Open log", self.open_path(LOG_PATH)),
             I("Open relay log", self.open_path(DATA_DIR / "relay.log")),
             I("Open Edge relay log", self.open_path(DATA_DIR / "edge-relay" / "relay.log")),
+            I("Open Brave relay log", self.open_path(DATA_DIR / "brave-relay" / "relay.log")),
             I("Open startup/exit records", self.open_path(DATA_DIR / "lifecycle")),
             I("Open config", self.open_path(CONFIG_PATH)),
             I("Quit", lambda _: self.quit()),

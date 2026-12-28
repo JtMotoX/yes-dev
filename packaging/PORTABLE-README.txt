@@ -24,7 +24,7 @@ as a source installation. Quit the previous copy before switching installations.
 Use "Open startup/exit records" for lifecycle diagnostics. A record can give the
 exit code and last heartbeat; it cannot always identify an external terminator.
 
-Optional local Chrome and Edge relays
+Optional local Chrome, Edge, and Brave relays
 
 "Keep one Chrome connection open" and "Keep one Edge connection open" are off by
 default. Enable the required options in the tray menu. To approve Edge prompts,
@@ -45,7 +45,12 @@ file if port 9333 is already in use; point clients at the selected port.
 
 Edge defaults to %LOCALAPPDATA%\Microsoft\Edge\User Data. Use
 "edge_relay_profile" and "edge_relay_port" to change its directory and port.
-Both browsers must have remote debugging enabled through their inspect page.
+
+Brave works the same way: "Keep one Brave connection open", "Include Brave", and
+http://127.0.0.1:9335. It defaults to
+%LOCALAPPDATA%\BraveSoftware\Brave-Browser\User Data. Use "brave_relay_profile"
+and "brave_relay_port" to change its directory and port.
+Each browser must have remote debugging enabled through its inspect page.
 
 The first client request opens the browser connection. Concurrent and later
 clients share that one socket. Browser restart, connection loss, or cleanup

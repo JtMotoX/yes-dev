@@ -53,6 +53,14 @@ The tray ran `taskkill` and `powershell` by name, so a program with the same nam
 in its working directory or earlier on PATH could run instead. It now uses the
 copies in System32, as the supervisor and launcher already do.
 
+### Windows: Brave support
+
+Brave shows the same consent prompt as Chrome. It now has the options that Edge
+has: **Include Brave** approves its prompts, and **Keep one Brave connection
+open** shares one connection at `http://127.0.0.1:9335`, with its own profile,
+port, status row, log, and helper process. Both are off by default. Chrome and
+Edge behave as before. The macOS app does not support Brave yet.
+
 ## 1.6.2 - 2026-10-29
 
 The concurrent relay now drains buffered startup events without treating a
