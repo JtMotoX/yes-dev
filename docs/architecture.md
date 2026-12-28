@@ -37,7 +37,9 @@ for current log locations and retention; they do not all use one rotation policy
 The common approval settings use the same keys and defaults on both platforms.
 Both platforms add relay settings; macOS also has focus settings. Both builds read `utf-8-sig` so settings
 copied from Windows can include a byte-order mark. The macOS settings writer
-validates changes and replaces the file atomically, retaining unknown keys.
+validates changes and replaces the file atomically, retaining unknown keys. The
+Windows tray also replaces the file. If it cannot read the file at startup, it
+starts Off with default settings and keeps a copy as `config.invalid.json`.
 
 ### Finding the dialog on Windows
 

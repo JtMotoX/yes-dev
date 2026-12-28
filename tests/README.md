@@ -98,7 +98,13 @@ config, check marks, restart requests, and watcher arguments. It also picks ever
 choice under Stay on for, Approve notice, and Pause on burst. It uses a temporary
 config and mocks process creation, so it does not start a tray or watcher.
 
-The main Windows test runner also runs the supervisor scheduler tests and a
+To check damaged, mistyped, and unwritable settings files:
+
+```powershell
+python -m unittest discover -s tests -p test_windows_settings.py -v
+```
+
+The main Windows test runner also runs these, the supervisor scheduler tests, and a
 four-writer log test. To run just the scheduler tests:
 
 ```powershell

@@ -12,6 +12,7 @@ import ctypes
 import json
 import os
 import random
+import shutil
 import subprocess
 import sys
 import threading
@@ -41,6 +42,7 @@ from PIL import Image, ImageDraw
 
 import puffs        # the cloud artwork; the status icon is the app's own cloud
 from relay_windows import RelayManager
+from windows_runtime import write_json
 
 APP_NAME = "Yes, Dev"
 APP_SLUG = "yes-dev"
@@ -52,6 +54,7 @@ WATCHER = BASE / "watcher.ps1"
 SUPERVISOR = BASE / "watcher_supervisor.py"
 DATA_DIR = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "YesDev"
 CONFIG_PATH = DATA_DIR / "config.json"
+INVALID_CONFIG_PATH = DATA_DIR / "config.invalid.json"
 LOG_PATH = DATA_DIR / f"{APP_SLUG}.log"
 TRAY_LOG = DATA_DIR / "tray.log"
 STARTUP_LNK = (
@@ -131,20 +134,33 @@ def run_hidden(args: list[str]) -> subprocess.CompletedProcess:
 class Config(dict):
     def __init__(self) -> None:
         super().__init__(DEFAULTS)
+        self.unreadable = False
         if CONFIG_PATH.exists():
             try:
                 # utf-8-sig, not utf-8: Notepad and PowerShell's -Encoding utf8 both
                 # write a BOM, and a plain utf-8 read would reject the whole file and
                 # silently reset every setting to its default.
-                self.update(json.loads(CONFIG_PATH.read_text(encoding="utf-8-sig")))
+                values = json.loads(CONFIG_PATH.read_text(encoding="utf-8-sig"))
+                if not isinstance(values, dict):
+                    raise ValueError("settings must be a JSON object")
+                self.update(values)
             except Exception as exc:
-                log(f"config unreadable ({exc!r}) - using defaults")
+                # The file may have said Off or Observe only. Approving on defaults
+                # would override that choice, so wait for the user to turn it on.
+                self.unreadable = True
+                self["enabled"] = False
+                log(f"config unreadable ({exc!r}) - starting Off with defaults; copy kept as {INVALID_CONFIG_PATH.name}")
+                try:
+                    shutil.copy2(CONFIG_PATH, INVALID_CONFIG_PATH)
+                except OSError as error:
+                    log(f"could not keep the unreadable config: {error!r}")
 
         # Config from before puffs existed carried a notify_on_approve bool.
         old = self.pop("notify_on_approve", None)
         if old is not None and "notify_style" not in self:
             self["notify_style"] = "puffs" if old else "none"
-        if self.get("notify_style") not in {"puffs", "toast", "none"}:
+        # Tuples, not sets: a list or object here would raise as unhashable.
+        if self.get("notify_style") not in ("puffs", "toast", "none"):
             self["notify_style"] = DEFAULTS["notify_style"]
 
         # The guard used to be an on/off flag with a fixed limit of 15/min, which
@@ -156,7 +172,7 @@ class Config(dict):
             self["burst_limit"] = max(0, int(self["burst_limit"]))
         except (TypeError, ValueError):
             self["burst_limit"] = DEFAULTS["burst_limit"]
-        if self.get("burst_action") not in {"ask", "stop"}:
+        if self.get("burst_action") not in ("ask", "stop"):
             self["burst_action"] = DEFAULTS["burst_action"]
 
         self["relay_hold"] = self.get("relay_hold") is True
@@ -183,12 +199,14 @@ class Config(dict):
             self["edge_relay_hold"] = False
             log("Edge relay disabled: Chrome and Edge must use separate ports")
 
-    def save(self) -> None:
+    def save(self) -> bool:
         try:
             DATA_DIR.mkdir(parents=True, exist_ok=True)
-            CONFIG_PATH.write_text(json.dumps(self, indent=2), encoding="utf-8")
-        except Exception:
-            pass
+            write_json(CONFIG_PATH, self)   # replaces the file; never leaves half of one
+            return True
+        except Exception as exc:
+            log(f"config save failed: {exc!r}")
+            return False
 
 
 class YesDev:
@@ -328,6 +346,11 @@ class YesDev:
         with self._lock:
             if self._quitting:
                 return
+            if self.cfg.unreadable and self.icon is not None and self.icon.visible:
+                self.cfg.unreadable = False
+                self.notify(f"Settings could not be read, so {APP_NAME} is off. "
+                            "Check the options, then turn it on from the tray.")
+
             # A burst pause is a speed bump, not a stop: re-arm on its own so a
             # busy stretch never leaves agents waiting on a human again.
             if self.paused_reason and self.resume_at and datetime.now() >= self.resume_at:
@@ -540,6 +563,10 @@ class YesDev:
 
     # ---------- menu actions ----------
 
+    def save_config(self) -> None:
+        if not self.cfg.save():
+            self.notify("Could not save settings. This change lasts until you quit.")
+
     def toggle_enabled(self) -> None:
         with self._lock:
             self.cfg["enabled"] = not self.cfg["enabled"]
@@ -547,7 +574,7 @@ class YesDev:
             self.resume_at = None
             self.allow_until = None
             self.recent.clear()
-            self.cfg.save()
+            self.save_config()
             self.start_engine() if self.cfg["enabled"] else self.stop_engine()
             self.sync_relay()
         self.refresh()
@@ -556,7 +583,7 @@ class YesDev:
         def handler() -> None:
             with self._lock:
                 self.cfg[key] = not self.cfg[key]
-                self.cfg.save()
+                self.save_config()
                 if restart:
                     self.restart_engine()
                 self.sync_relay()
@@ -567,7 +594,7 @@ class YesDev:
         def handler() -> None:
             with self._lock:
                 self.cfg[key] = value
-                self.cfg.save()
+                self.save_config()
                 if key == "arm_minutes":
                     mins = int(value or 0)
                     self.disarm_at = datetime.now() + timedelta(minutes=mins) if mins else None

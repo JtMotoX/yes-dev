@@ -25,6 +25,18 @@ session ends. A session can also stay alive without answering, for example
 after its renderer crashes. At the limit, calls that have waited over three
 minutes now return an error to make room.
 
+### Windows: a damaged settings file no longer turns approvals on
+
+Settings were written straight over `config.json`, and errors were ignored. An
+interrupted write could leave half a file, and the next launch then used the
+defaults, which start approving, even if you had chosen Off or Observe only.
+Settings are now written to a new file that replaces the old one, as on macOS,
+and a failed save is logged and shown. If the file still cannot be read, the
+tray starts Off, says so, and keeps a copy as `config.invalid.json`.
+
+A list or object as `notify_style` or `burst_action` no longer prevents startup.
+These are F02 and F03 in [#19](https://github.com/dev-newb/yes-dev/issues/19).
+
 ## 1.6.2 - 2026-10-29
 
 The concurrent relay now drains buffered startup events without treating a

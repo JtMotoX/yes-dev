@@ -13,6 +13,8 @@ $ps="$env:WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe"
 $probe=Join-Path $ResultDirectory 'argv-probe.ps1'
 & $Python -m unittest discover -s $PSScriptRoot -p test_speed_menu.py -v
 if($LASTEXITCODE) { throw 'Speed menu tests failed' }
+& $Python -m unittest discover -s $PSScriptRoot -p test_windows_settings.py -v
+if($LASTEXITCODE) { throw 'Settings tests failed' }
 & $Python -m unittest discover -s $PSScriptRoot -p test_watcher_supervisor.py -v
 if($LASTEXITCODE) { throw 'Supervisor scheduler tests failed' }
 & $Python -m unittest discover -s $PSScriptRoot -p test_windows_runtime.py -v
