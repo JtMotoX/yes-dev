@@ -47,6 +47,12 @@ shown once, and the tray tries again every second. Changed options start a new
 engine only after the old one has exited. This is F01 in
 [#19](https://github.com/dev-newb/yes-dev/issues/19).
 
+### Windows: the tray starts system tools by full path
+
+The tray ran `taskkill` and `powershell` by name, so a program with the same name
+in its working directory or earlier on PATH could run instead. It now uses the
+copies in System32, as the supervisor and launcher already do.
+
 ## 1.6.2 - 2026-10-29
 
 The concurrent relay now drains buffered startup events without treating a

@@ -62,6 +62,12 @@ STARTUP_LNK = (
     / "Start Menu" / "Programs" / "Startup" / f"{APP_NAME}.lnk"
 )
 
+# Full paths, as in windows_runtime.py: a bare name is also looked for in the
+# working directory and on PATH.
+SYSTEM32 = Path(os.environ["WINDIR"]) / "System32"
+TASKKILL = SYSTEM32 / "taskkill.exe"
+POWERSHELL = SYSTEM32 / "WindowsPowerShell" / "v1.0" / "powershell.exe"
+
 CREATE_NO_WINDOW = 0x08000000
 
 ICON_PX = 128        # drawn large; Windows scales it down for the notification area
@@ -324,7 +330,7 @@ class YesDev:
                 self.lifecycle.event("engine_stop_requested", pid=self.proc.pid)
             # Kill the tree: PowerShell may outlive a plain terminate().
             try:
-                done = run_hidden(["taskkill", "/PID", str(self.proc.pid), "/T", "/F"], timeout=5)
+                done = run_hidden([str(TASKKILL), "/PID", str(self.proc.pid), "/T", "/F"], timeout=5)
                 detail = f"taskkill code={done.returncode} {done.stderr.strip()}"
             except (OSError, subprocess.TimeoutExpired) as exc:
                 detail = repr(exc)
@@ -652,7 +658,7 @@ class YesDev:
                 f"$s.Description='{APP_NAME}: auto-approve Chrome remote debugging prompts';"
                 f"$s.Save()"
             )
-            run_hidden(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps])
+            run_hidden([str(POWERSHELL), "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps])
         self.refresh()
 
     def status_text(self, _item) -> str:

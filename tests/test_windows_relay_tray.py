@@ -132,6 +132,19 @@ class RelayTrayTests(unittest.TestCase):
         self.app.sync_relay()
         self.assertTrue(self.edge_manager.sync.call_args.args[0])
 
+    def test_windows_tools_are_started_by_full_path(self):
+        self.app.proc = Mock(pid=12345)
+        self.app.proc.poll.return_value = None
+        shortcut = Path(self.temp.name) / 'missing.lnk'
+        with patch.object(self.module, 'STARTUP_LNK', shortcut), \
+                patch.object(self.module.subprocess, 'run') as run:
+            self.app.toggle_autostart()
+            self.app.stop_engine()
+        tools = [Path(call.args[0][0]) for call in run.call_args_list]
+        self.assertEqual([tool.name for tool in tools], ['powershell.exe', 'taskkill.exe'])
+        for tool in tools:
+            self.assertTrue(tool.is_absolute() and tool.is_file(), tool)
+
 
 if __name__ == '__main__':
     unittest.main()
