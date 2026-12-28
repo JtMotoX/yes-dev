@@ -361,11 +361,13 @@ def main():
     parser.add_argument("--parent-pid", type=int, default=0,
                         help="the relay's pid, passed by the relay; see watcher_mac.py")
     opts = parser.parse_args()
-    opts.watch_pid, opts.include_edge, opts.include_brave = [opts.browser_pid], False, False
     app = NSRunningApplication.runningApplicationWithProcessIdentifier_(opts.browser_pid)
     browser = identity(app)
-    if browser is None or str(app.bundleIdentifier()) not in normal.wm.CHROME_BUNDLES:
-        parser.error("browser PID must identify a running Chrome variant")
+    bundle = str(app.bundleIdentifier()) if browser is not None else ""
+    if bundle not in normal.wm.CHROME_BUNDLES + normal.wm.BRAVE_BUNDLES:
+        parser.error("browser PID must identify a running Chrome or Brave variant")
+    opts.watch_pid, opts.include_edge = [opts.browser_pid], False
+    opts.include_brave = bundle in normal.wm.BRAVE_BUNDLES
     if not normal.is_trusted():
         parser.error("Accessibility permission is required")
     endpoint = (opts.profile / "DevToolsActivePort").read_text().splitlines()[:2]

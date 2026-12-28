@@ -64,7 +64,8 @@ Edge behave as before.
 ### macOS: approve Brave requests
 
 **Also approve Brave requests** in Settings works like the Edge option, for the
-approval engine and Quiet focus. It is off by default.
+approval engine and Quiet focus. It is off by default. Fast focus and the held
+connection also accept Brave's data folder. They still serve one browser at a time.
 
 ### macOS: unreadable settings no longer turn approvals on
 

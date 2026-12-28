@@ -38,11 +38,11 @@ def validate(values):
             raise ValueError(f"Choose a valid {key.replace('_', ' ')}.")
     profile = str(result.get("relay_profile", "")).strip()
     if not profile:
-        raise ValueError("Choose a Chrome data folder.")
+        raise ValueError("Choose a browser data folder.")
     result["relay_profile"] = str(Path(profile).expanduser().resolve())
     if result["relay_enabled"]:
         if not Path(result["relay_profile"]).is_dir():
-            raise ValueError("The Chrome data folder does not exist. Choose the folder containing Local State.")
+            raise ValueError("The browser data folder does not exist. Choose the folder containing Local State.")
         if not result["quiet_focus"]:
             raise ValueError("Fast focus requires Quiet focus.")
     return result

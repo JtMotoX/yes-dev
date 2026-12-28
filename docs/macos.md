@@ -60,6 +60,10 @@ and `DevToolsActivePort` (normally `~/Library/Application Support/Google/Chrome`
 rather than its `Default` or `Profile 1` subfolder. Enable Remote Debugging in
 Chrome at `chrome://inspect/#remote-debugging`.
 
+For Brave, choose `~/Library/Application Support/BraveSoftware/Brave-Browser`,
+enable Remote Debugging at `brave://inspect/#remote-debugging`, and select **Also
+approve Brave requests**. The relay serves one browser at a time.
+
 Use the saved connection address shown in Settings, normally
 `http://127.0.0.1:9333`, for the client's browser URL. For example, Playwright's
 Python API connects with:

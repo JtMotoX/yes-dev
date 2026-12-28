@@ -80,14 +80,15 @@ class SettingsWindow:
         self.label(focus, "Quiet focus returns you to your previous app after Chrome opens a prompt.\n"
                    "Fast focus shortens the interruption for tools using the address below.",
                    22, 277, 574, 52, secondary=True)
-        self.label(focus, "Chrome data folder", 22, 244, 570, 22, bold=True)
+        self.label(focus, "Chrome or Brave data folder", 22, 244, 570, 22, bold=True)
         path = self.textfield(focus, "relay_profile", 22, 209, 467, 26)
-        path.setToolTip_("Chrome's data folder contains Local State and DevToolsActivePort, not the Default subfolder.")
+        path.setToolTip_("The data folder contains Local State and DevToolsActivePort, not the Default subfolder. "
+                         "Brave's is ~/Library/Application Support/BraveSoftware/Brave-Browser.")
         self.browse_button = self.button(focus, "Choose…", "browse:", 498, 207, 100, 30)
-        self.label(focus, "Choose the folder containing Chrome’s Local State file.",
+        self.label(focus, "Choose the folder containing the browser’s Local State file.",
                    22, 180, 576, 22, secondary=True)
         self.number(focus, "relay_port", "Local port", "default: 9333", 144)
-        self.checkbox(focus, "relay_hold", "Keep one Chrome connection open, so Chrome asks once per launch", 22, 110)
+        self.checkbox(focus, "relay_hold", "Keep one browser connection open, so it asks once per launch", 22, 110)
         self.fields["relay_hold"].setToolTip_(
             "Chrome asks when you open it, while you are already in it, instead of when an agent "
             "first connects. Clients take turns on that connection; a second client at the same "
@@ -230,7 +231,7 @@ class SettingsWindow:
         current = Path(str(self.fields["relay_profile"].stringValue())).expanduser()
         if current.is_dir():
             panel.setDirectoryURL_(NSURL.fileURLWithPath_(str(current)))
-        panel.setMessage_("Choose Chrome’s data folder (the folder containing Local State).")
+        panel.setMessage_("Choose the browser’s data folder (the folder containing Local State).")
         if panel.runModal() == 1:
             self.fields["relay_profile"].setStringValue_(str(panel.URL().path()))
 
