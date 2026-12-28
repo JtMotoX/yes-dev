@@ -96,6 +96,57 @@ class TraySettingsTests(unittest.TestCase):
         stop.assert_not_called()
         self.assertIs(self.app.disarm_at, timer)
 
+    def armed(self):
+        """An hour set 50 minutes ago, with an engine running."""
+        class Settings(dict):
+            unreadable = False
+            save = Mock()
+        self.app.cfg = Settings(self.app.cfg, arm_minutes=60)
+        self.app.proc = Mock()
+        self.app.proc.poll.return_value = None
+        self.app.disarm_at = tray.datetime.now() + tray.timedelta(minutes=10)
+        self.app._poll_burst_dialog = self.app._read_log = self.app.notify = Mock()
+        return self.app.disarm_at
+
+    def test_restarting_the_engine_does_not_extend_the_timer(self):
+        deadline = self.armed()
+        with patch.object(tray.subprocess, "Popen", return_value=Mock(pid=1)) as launch, \
+             patch.object(self.app, "sync_guard"):
+            self.app.apply_settings({**self.app.cfg, "poll_ms": 500}, False)
+            self.assertEqual(launch.call_count, 1)
+            self.assertEqual(self.app.disarm_at, deadline)
+            self.app.proc.poll.return_value = 1        # the engine died
+            self.app._tick()
+            self.assertEqual(launch.call_count, 2)
+            self.assertEqual(self.app.disarm_at, deadline)
+            self.app._pause("burst guard", resume_after=0.001)
+            tray.time.sleep(0.01)
+            self.app._tick()
+            self.assertEqual(launch.call_count, 3)
+            self.assertEqual(self.app.disarm_at, deadline)
+
+    def test_time_that_ran_out_starts_no_engine(self):
+        self.armed()
+        self.app.proc = None
+        self.app.disarm_at = tray.datetime.now()
+        with patch.object(self.app, "start_engine") as start, patch.object(self.app, "sync_guard"):
+            self.app._tick()
+        start.assert_not_called()
+        self.assertEqual(self.app.paused_reason, "timer expired")
+
+    def test_turning_on_or_choosing_a_time_starts_a_new_countdown(self):
+        deadline = self.armed()
+        with patch.object(tray.subprocess, "Popen", return_value=Mock(pid=1)), \
+             patch.object(self.app, "sync_guard"):
+            self.app.on_toggle_enabled(None)
+            self.assertIsNone(self.app.disarm_at)
+            self.app.on_toggle_enabled(None)
+            self.assertGreater(self.app.disarm_at, deadline)
+            self.app.apply_settings({**self.app.cfg, "arm_minutes": 0}, False)
+            self.assertIsNone(self.app.disarm_at)
+            self.app.apply_settings({**self.app.cfg, "arm_minutes": 5}, False)
+            self.assertLess(self.app.disarm_at, deadline)
+
     def test_hold_is_passed_to_the_relay_only_when_set(self):
         for hold in (False, True):
             with self.subTest(hold=hold):

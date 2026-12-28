@@ -257,8 +257,11 @@ class YesDev(rumps.App):
             return
         log(f"engine started pid={self.proc.pid} log_pos={self._log_pos}")
 
+        # A restarted engine keeps the time already set. Turning approvals on, or
+        # choosing a new time, is what starts a new countdown.
         mins = int(self.cfg["arm_minutes"] or 0)
-        self.disarm_at = datetime.now() + timedelta(minutes=mins) if mins else None
+        if mins and self.disarm_at is None:
+            self.disarm_at = datetime.now() + timedelta(minutes=mins)
         self.paused_reason = None
         self.sync_guard()
 
@@ -279,7 +282,6 @@ class YesDev(rumps.App):
                     pass
             except Exception:
                 pass
-        self.disarm_at = None
 
     # ---------- focus guard lifetime ----------
     #
@@ -411,11 +413,11 @@ class YesDev(rumps.App):
                 self.notify(f"{APP_NAME} is back on")
 
             if self.cfg["enabled"] and not self.paused_reason:
-                if not self.engine_running():
-                    self.start_engine()      # first run, or engine died - restart it
                 if self.disarm_at and datetime.now() >= self.disarm_at:
                     self._pause("timer expired")
                     self.notify(f"Disarmed after {self.cfg['arm_minutes']} min")
+                elif not self.engine_running():
+                    self.start_engine()      # first run, or engine died - restart it
             self.sync_guard()        # start it, or restart it if it died
             self._read_log()
             self.refresh()
@@ -655,8 +657,12 @@ class YesDev(rumps.App):
         self.cfg.clear()
         self.cfg.update(values)
         if old["enabled"] != values["enabled"]:
-            self.paused_reason = self.resume_at = self.allow_until = None
+            self.paused_reason = self.resume_at = self.allow_until = self.disarm_at = None
             self.recent.clear()
+        if old["arm_minutes"] != values["arm_minutes"]:
+            mins = values["arm_minutes"]
+            self.disarm_at = (datetime.now() + timedelta(minutes=mins)
+                              if mins and values["enabled"] else None)
         restart = any(old.get(key) != values.get(key) for key in
                       ("poll_ms", "observe_only", "include_edge", "include_brave", "diagnostics"))
         if not values["enabled"] or self.paused_reason:
@@ -668,9 +674,6 @@ class YesDev(rumps.App):
                ("relay_enabled", "relay_port", "relay_profile", "relay_hold", "relay_keep_open")):
             self.stop_relay()
             self._relay_retry_at = 0
-        if old["arm_minutes"] != values["arm_minutes"] and self.engine_running():
-            mins = values["arm_minutes"]
-            self.disarm_at = datetime.now() + timedelta(minutes=mins) if mins else None
         self.sync_guard()
         self.refresh()
         if start_at_login != platform_mac.autostart_enabled():
@@ -686,6 +689,7 @@ class YesDev(rumps.App):
         self.cfg["enabled"] = not self.cfg["enabled"]
         self.paused_reason = None
         self.resume_at = None
+        self.disarm_at = None
         self.allow_until = None
         self.recent.clear()
         self.cfg.save()

@@ -12,6 +12,12 @@ engine, and each restart also started the countdown again, so one hour could bec
 much longer. The time now stays as set until you turn approvals off and on or choose
 a new time.
 
+### macOS: restarting the engine no longer extends Stay on for
+
+A crash, a burst pause, or a changed option such as the check interval restarts the
+approval engine, and each restart also started the countdown again. The time now
+stays as set until you turn approvals off and on or choose a new time.
+
 ### macOS: keep the browser open and connected (off by default)
 
 With **Keep one browser connection open** on, the new **Keep the browser open and
