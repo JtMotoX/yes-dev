@@ -13,6 +13,18 @@ to any callback that takes two arguments. The choice had no effect or raised an
 error, and no later setting could be saved until restart. 1.5.0 fixed the same
 fault in the Speed menu only. The tests now pick every choice in all four menus.
 
+### Windows: closed tabs no longer lock a client out of the shared relay
+
+A browser never answers a call that was still open when its tab closed or its
+session detached. Measured on Chrome 159: ten open calls, none answered, in both
+cases. The concurrent relay kept counting those calls against the client's limit
+of 256, so a long-lived client eventually got "Too many pending calls for this
+client" for every command until it reconnected. The relay now forgets a
+session's open calls, and those of sessions attached through it, when the
+session ends. A session can also stay alive without answering, for example
+after its renderer crashes. At the limit, calls that have waited over three
+minutes now return an error to make room.
+
 ## 1.6.2 - 2026-10-29
 
 The concurrent relay now drains buffered startup events without treating a
