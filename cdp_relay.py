@@ -21,6 +21,7 @@ import json
 import logging
 from pathlib import Path
 import re
+import sys
 import time
 
 from websockets.asyncio.client import connect
@@ -100,7 +101,14 @@ class Endpoint:
 
 def read_endpoint(profile: Path) -> Endpoint:
     """Use only Chrome's loopback browser endpoint, never an arbitrary URL."""
-    data = (profile / "DevToolsActivePort").read_text().splitlines()
+    try:
+        data = (profile / "DevToolsActivePort").read_text().splitlines()
+    except PermissionError:
+        if sys.platform != "darwin":
+            raise
+        # macOS 27 denies this without asking, and only adds a switch, set to off.
+        raise PermissionError("macOS blocks access to the browser's data folder. Allow it in System Settings > "
+                              "Privacy & Security > Files & Folders, under the Python that runs Yes, Dev") from None
     if (len(data) < 2 or not data[0].isdigit() or not 0 < int(data[0]) <= 65535
             or not re.fullmatch(r"/devtools/browser/[A-Za-z0-9-]+", data[1])):
         raise ValueError("Chrome's debugging endpoint is invalid")
@@ -138,6 +146,8 @@ class Relay:
         if request.path.rstrip("/") == "/json/version":
             try:
                 read_endpoint(self.profile)
+            except PermissionError as exc:
+                return connection.respond(HTTPStatus.SERVICE_UNAVAILABLE, f"{exc}\n")
             except (OSError, ValueError):
                 return connection.respond(HTTPStatus.SERVICE_UNAVAILABLE,
                                           "Open the browser and enable Remote Debugging first.\n")

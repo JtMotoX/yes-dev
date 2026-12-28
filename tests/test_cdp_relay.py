@@ -6,8 +6,10 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import cdp_relay
 from cdp_relay import Endpoint, NoFocus, Relay, RELAY_PATH, read_endpoint
 from websockets.asyncio.client import connect
 from websockets.asyncio.server import serve
@@ -101,6 +103,20 @@ class RelayTests(unittest.IsolatedAsyncioTestCase):
         writer.close()
         await writer.wait_closed()
         return response
+
+    async def test_a_folder_blocked_by_macos_names_the_switch_to_turn_on(self):
+        statuses = []
+        self.relay.status = lambda **values: statuses.append(values)
+        blocked = patch.object(Path, "read_text", side_effect=PermissionError(1, "Operation not permitted"))
+        with blocked, patch.object(cdp_relay.sys, "platform", "darwin"):
+            self.assertIn("Files & Folders", await self.http())
+            client = await self.client()
+            await asyncio.wait_for(client.wait_closed(), 2)
+        self.assertTrue(any("Files & Folders" in s.get("last_error", "") for s in statuses))
+        # Elsewhere the file can be locked for a moment; do not blame a macOS setting.
+        with blocked, patch.object(cdp_relay.sys, "platform", "win32"), self.assertRaises(PermissionError) as raised:
+            cdp_relay.read_endpoint(self.profile)
+        self.assertNotIn("Files & Folders", str(raised.exception))
 
     async def test_discovery_does_not_connect_or_arm(self):
         response = await self.http()

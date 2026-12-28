@@ -24,6 +24,14 @@ page. The app cannot approve prompts without this permission. A source app grant
 access to that interpreter; there is no signed macOS `.app` in this release.
 **Start at login** writes a per-user LaunchAgent.
 
+On macOS 27, the permission is **System & App Protection Override** in Privacy &
+Security. It can be limited to the browsers that Yes, Dev should approve; choose
+**Always**, because **Ask First** leaves prompts waiting. The local relay also
+needs to read the browser's data folder, which macOS 27 blocks without asking.
+After the first blocked attempt, turn on the browser under this Python in **Files
+& Folders**. That switch lets it read and change everything in the folder, including
+cookies; macOS offers nothing narrower.
+
 The recorded native checks used macOS 26 and Chrome 152, 153, and 154. Version
 1.5.0 includes the previously merged macOS source changes; the Windows portable
 release did not add a new macOS native test run. See [test notes](../tests/README.md).

@@ -81,6 +81,13 @@ If `config.json` could not be read, the app used the defaults, which start
 approving, even if you had chosen Off or Observe only. It now starts Off, says
 so, and keeps a copy as `config.invalid.json`.
 
+### macOS 27: say why the relay cannot reach the browser
+
+macOS 27 blocks programs from reading browser data folders without asking, so the
+relay failed with "Operation not permitted" or asked you to enable remote
+debugging. It now names the switch to turn on. The setup guide covers both
+permissions that macOS 27 needs.
+
 ## 1.6.2 - 2026-10-29
 
 The concurrent relay now drains buffered startup events without treating a
