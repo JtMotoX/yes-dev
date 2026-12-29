@@ -5,6 +5,12 @@ measured - the numbers are from this repo's own runs, not estimates.
 
 ## Unreleased
 
+### macOS: a menu bar icon without color
+
+The icon is now an outlined cloud that turns black or white with the menu bar, and a
+symbol shows whether approvals are on, off, paused or only observed. **Use a colored
+menu bar icon** in Settings brings back the green one.
+
 ### macOS: YesDev.app
 
 YesDev can now be built as a signed Mac app, so System Settings lists YesDev instead

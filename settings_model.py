@@ -11,7 +11,7 @@ DEFAULTS = {
     "include_edge": False, "include_brave": False, "notify_style": "puffs", "burst_limit": 60,
     "burst_action": "ask", "arm_minutes": 0, "quiet_focus": False,
     "diagnostics": False, "relay_enabled": False, "relay_port": 9333, "relay_hold": False,
-    "relay_keep_open": False,
+    "relay_keep_open": False, "color_icon": False,
     "relay_profile": str(Path.home() / "Library/Application Support/Google/Chrome"),
 }
 NUMBERS = {

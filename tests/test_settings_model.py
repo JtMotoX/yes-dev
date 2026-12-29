@@ -64,6 +64,12 @@ class SettingsTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate({**DEFAULTS, "relay_hold": "yes"})
 
+    def test_the_icon_has_no_color_unless_chosen(self):
+        self.assertFalse(normalize({"enabled": True})["color_icon"])
+        self.assertTrue(normalize({"color_icon": True})["color_icon"])
+        with self.assertRaises(ValueError):
+            validate({**DEFAULTS, "color_icon": "yes"})
+
     def test_keep_open_is_off_by_default_even_for_existing_settings(self):
         self.assertIs(DEFAULTS["relay_keep_open"], False)
         self.assertFalse(normalize({"relay_enabled": True, "relay_hold": True})["relay_keep_open"])

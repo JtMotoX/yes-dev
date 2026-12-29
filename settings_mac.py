@@ -45,25 +45,26 @@ class SettingsWindow:
         self.fields = {}
         self.choices = {}
         self.window = NSWindow.alloc().initWithContentRect_styleMask_backing_defer_(
-            NSMakeRect(0, 0, 680, 620), NSWindowStyleMaskTitled | NSWindowStyleMaskClosable,
+            NSMakeRect(0, 0, 680, 648), NSWindowStyleMaskTitled | NSWindowStyleMaskClosable,
             NSBackingStoreBuffered, False)
         self.window.setTitle_("Yes, Dev Settings")
         self.window.setReleasedWhenClosed_(False)
         self.window.center()
         content = self.window.contentView()
-        self.label(content, "Yes, Dev", 28, 566, 620, 30, size=24, bold=True)
-        self.label(content, "Approvals, focus, and connections", 29, 540, 620, 22, secondary=True)
-        self.button(content, "Accessibility…", "accessibility:", 499, 571, 152, 30)
-        self.permission = self.label(content, "", 353, 540, 298, 22, secondary=True)
-        tabs = NSTabView.alloc().initWithFrame_(NSMakeRect(20, 101, 640, 420))
+        self.label(content, "Yes, Dev", 28, 594, 620, 30, size=24, bold=True)
+        self.label(content, "Approvals, focus, and connections", 29, 568, 620, 22, secondary=True)
+        self.button(content, "Accessibility…", "accessibility:", 499, 599, 152, 30)
+        self.permission = self.label(content, "", 353, 568, 298, 22, secondary=True)
+        tabs = NSTabView.alloc().initWithFrame_(NSMakeRect(20, 101, 640, 448))
         content.addSubview_(tabs)
         general = self.tab(tabs, "General")
         focus = self.tab(tabs, "Focus & connection")
-        self.checkbox(general, "enabled", "Automatically approve debugging requests", 22, 345)
-        self.checkbox(general, "observe_only", "Observe only — record requests without approving", 22, 317)
-        self.checkbox(general, "include_edge", "Also approve Microsoft Edge requests", 22, 289)
-        self.checkbox(general, "include_brave", "Also approve Brave requests", 22, 261)
-        self.checkbox(general, "start_at_login", "Start Yes, Dev when I log in", 22, 233)
+        self.checkbox(general, "enabled", "Automatically approve debugging requests", 22, 379)
+        self.checkbox(general, "observe_only", "Observe only — record requests without approving", 22, 351)
+        self.checkbox(general, "include_edge", "Also approve Microsoft Edge requests", 22, 323)
+        self.checkbox(general, "include_brave", "Also approve Brave requests", 22, 295)
+        self.checkbox(general, "start_at_login", "Start Yes, Dev when I log in", 22, 267)
+        self.checkbox(general, "color_icon", "Use a colored menu bar icon", 22, 239)
         self.popup(general, "notify_style", "Approval notice", [
             ("Floating puffs", "puffs"), ("Toast card", "toast"), ("Silent", "none")], 208)
         self.number(general, "poll_ms", "Check interval", "milliseconds", 169)
@@ -75,20 +76,20 @@ class SettingsWindow:
 
         self.popup(focus, "focus_mode", "Focus behavior", [
             ("Off", "off"), ("Quiet focus", "standard"),
-            ("Fast focus via local relay (experimental)", "relay")], 340,
+            ("Fast focus via local relay (experimental)", "relay")], 368,
             action="focusChanged:")
         self.label(focus, "Quiet focus returns you to your previous app after Chrome opens a prompt.\n"
                    "Fast focus shortens the interruption for tools using the address below.",
-                   22, 277, 574, 52, secondary=True)
-        self.label(focus, "Chrome or Brave data folder", 22, 244, 570, 22, bold=True)
-        path = self.textfield(focus, "relay_profile", 22, 209, 467, 26)
+                   22, 305, 574, 52, secondary=True)
+        self.label(focus, "Chrome or Brave data folder", 22, 272, 570, 22, bold=True)
+        path = self.textfield(focus, "relay_profile", 22, 237, 467, 26)
         path.setToolTip_("The data folder contains Local State and DevToolsActivePort, not the Default subfolder. "
                          "Brave's is ~/Library/Application Support/BraveSoftware/Brave-Browser.")
-        self.browse_button = self.button(focus, "Choose…", "browse:", 498, 207, 100, 30)
+        self.browse_button = self.button(focus, "Choose…", "browse:", 498, 235, 100, 30)
         self.label(focus, "Choose the folder containing the browser’s Local State file.",
-                   22, 180, 576, 22, secondary=True)
-        self.number(focus, "relay_port", "Local port", "default: 9333", 144)
-        self.checkbox(focus, "relay_hold", "Keep one browser connection open, so it asks once per launch", 22, 110)
+                   22, 208, 576, 22, secondary=True)
+        self.number(focus, "relay_port", "Local port", "default: 9333", 172)
+        self.checkbox(focus, "relay_hold", "Keep one browser connection open, so it asks once per launch", 22, 138)
         self.fields["relay_hold"].setToolTip_(
             "Chrome asks when you open it, while you are already in it, instead of when an agent "
             "first connects. Clients share that connection, also at the same time (Python 3.11 or "
@@ -96,7 +97,7 @@ class SettingsWindow:
             "for as long as the connection is held.")
         self.fields["relay_hold"].setTarget_(self.actions)
         self.fields["relay_hold"].setAction_("focusChanged:")
-        self.checkbox(focus, "relay_keep_open", "Keep the browser open and connected", 42, 82)
+        self.checkbox(focus, "relay_keep_open", "Keep the browser open and connected", 42, 110)
         self.fields["relay_keep_open"].setToolTip_(
             "Opens the browser hidden when Yes, Dev starts, reopens it after you quit it, and "
             "reconnects if the connection drops, so agents can still use it while the Mac is "
@@ -118,7 +119,7 @@ class SettingsWindow:
     def tab(tabs, title):
         item = NSTabViewItem.alloc().initWithIdentifier_(title)
         item.setLabel_(title)
-        view = NSView.alloc().initWithFrame_(NSMakeRect(0, 0, 615, 382))
+        view = NSView.alloc().initWithFrame_(NSMakeRect(0, 0, 615, 410))
         item.setView_(view)
         tabs.addTabViewItem_(item)
         return view

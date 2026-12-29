@@ -157,6 +157,67 @@ def icon_path(state: str) -> str:
     return str(path)
 
 
+# The plain icon, in units of a cloud 100 wide: _render_cloud's lobes (centre x,
+# centre y, radius) and base, hanging like the coloured one but with sharp edges.
+PLAIN_H_PT = 16      # an outline looks larger than a filled shape of the same height
+PLAIN_LOBES = ((28, 31.2, 20), (50, 37.4, 26), (72, 31.2, 19), (40, 44.5, 17), (62, 42.1, 15))
+PLAIN_BASE = (24, 12.5, 78, 32.8)
+PLAIN_LINE = 6
+PLAIN_VERSION = 1    # bump when the drawing changes, so cached files are dropped
+
+
+def plain_icon_path(state: str) -> str:
+    """The icon without colour: an outlined cloud with a symbol for the state.
+
+    A template image: macOS uses only its transparency, and draws it black or white
+    to suit the menu bar, as it does for the icons around it. Colour cannot tell the
+    states apart here, so the symbol does: a check for on, nothing for off, bars for
+    paused and an eye for observing.
+    """
+    ensure_data_dir()
+    path = DATA_DIR / f"icon-plain-{state}-v{PLAIN_VERSION}.png"
+    if path.exists():
+        return str(path)
+    k = 12                                       # pixels per unit, before downscaling
+    alpha = Image.new("L", (100 * k, 80 * k), 0)
+    d = ImageDraw.Draw(alpha)
+    strength = 150 if state == "off" else 255
+
+    def cloud(inset, fill):
+        x0, y0, x1, y1 = PLAIN_BASE
+        d.rectangle([(x0 + inset) * k, (y0 + inset) * k, (x1 - inset) * k, (y1 - inset) * k], fill=fill)
+        for x, y, r in PLAIN_LOBES:
+            r -= inset
+            d.ellipse([(x - r) * k, (y - r) * k, (x + r) * k, (y + r) * k], fill=fill)
+
+    def line(points, width):
+        d.line([(x * k, y * k) for x, y in points], fill=strength, width=int(width * k), joint="curve")
+        for x, y in (points[0], points[-1]):     # round ends
+            r = width / 2
+            d.ellipse([(x - r) * k, (y - r) * k, (x + r) * k, (y + r) * k], fill=strength)
+
+    cloud(0, strength)
+    cloud(PLAIN_LINE, 0)
+    if state == "on":
+        line([(36.5, 36.5), (45.5, 45.5), (64.5, 25.5)], 7.5)
+    elif state == "paused":
+        for x in (39, 54):
+            d.rounded_rectangle([x * k, 25 * k, (x + 8) * k, 47 * k], 2.5 * k, fill=strength)
+    elif state == "observing":
+        lid = [(31 + 38 * t / 24, 19 * t / 24 * (1 - t / 24)) for t in range(25)]
+        line([(x, 36 - y * 2) for x, y in lid], 5)
+        line([(x, 36 + y * 2) for x, y in lid], 5)
+        d.ellipse([45 * k, 31 * k, 55 * k, 41 * k], fill=strength)
+
+    alpha = alpha.crop(alpha.getbbox())
+    h_px = PLAIN_H_PT * ICON_SCALE
+    alpha = alpha.resize((round(alpha.width * h_px / alpha.height), h_px), Image.LANCZOS)
+    image = Image.new("RGBA", alpha.size, (0, 0, 0, 0))
+    image.putalpha(alpha)
+    image.save(path)
+    return str(path)
+
+
 def icon_point_size(path: str) -> tuple[float, float]:
     """The icon's size in points, from the pixels actually on disk."""
     with Image.open(path) as img:
@@ -194,7 +255,8 @@ class Config(dict):
 class YesDev(rumps.App):
     def __init__(self) -> None:
         self.cfg = Config()
-        super().__init__(APP_NAME, title=None, icon=icon_path("off"), quit_button=None)
+        super().__init__(APP_NAME, title=None, icon=self._menu_icon("off"),
+                         template=not self.cfg["color_icon"], quit_button=None)
 
         self.proc: subprocess.Popen | None = None
         self.guard: subprocess.Popen | None = None   # normal focus guard
@@ -211,7 +273,7 @@ class YesDev(rumps.App):
         self._puffs = None            # built on first use
         self._asking: subprocess.Popen | None = None   # burst dialog, if one is up
         self._asking_count = 0
-        self._icon_state: str | None = None
+        self._icon_shown: tuple[str, bool] | None = None
 
         # Persist migrated defaults; settings are edited in the native window.
         self.cfg.save()
@@ -590,6 +652,21 @@ class YesDev(rumps.App):
             rumps.MenuItem("Quit", callback=self.on_quit),
         ]
 
+    def _menu_icon(self, state: str) -> str:
+        return icon_path(state) if self.cfg["color_icon"] else plain_icon_path(state)
+
+    def _show_icon(self, state: str) -> None:
+        """Draw the icon for this state, if it or the colour setting has changed."""
+        color = self.cfg["color_icon"]
+        if (state, color) == self._icon_shown:
+            return
+        path = self._menu_icon(state)
+        if bool(self.template) == color:
+            self.template = not color
+        self.icon = path
+        self._size_icon(path)
+        self._icon_shown = (state, color)
+
     def _size_icon(self, path: str) -> None:
         """Give the status image its real aspect ratio.
 
@@ -614,11 +691,7 @@ class YesDev(rumps.App):
 
     def refresh(self) -> None:
         try:
-            state = self.state()
-            if state != self._icon_state:
-                self.icon = icon_path(state)
-                self._size_icon(icon_path(state))
-                self._icon_state = state
+            self._show_icon(self.state())
 
             bits = [f"Status: {self.state_text()}"]
             if self.resume_at:
