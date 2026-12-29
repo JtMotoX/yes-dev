@@ -87,6 +87,19 @@ async def front_pid_with_window():
     return active
 
 
+LOCKED = "The Mac is locked, so the browser's prompt cannot be approved. Unlock it and reconnect"
+
+
+def locked_reason():
+    """LOCKED while the screen is locked, else None.
+
+    macOS then hides every other app's windows from Accessibility: the prompt is
+    drawn, but nothing can see or approve it, and each attempt leaves another.
+    """
+    from Quartz import CGSessionCopyCurrentDictionary
+    return LOCKED if (CGSessionCopyCurrentDictionary() or {}).get("CGSSessionScreenIsLocked") else None
+
+
 def idle_seconds():
     from Quartz import CGEventSourceSecondsSinceLastEventType, kCGEventSourceStateCombinedSessionState
     return CGEventSourceSecondsSinceLastEventType(kCGEventSourceStateCombinedSessionState, 0xFFFFFFFF)
@@ -203,9 +216,9 @@ async def run(args):
     # versions keep lending the held connection to one client at a time.
     if args.hold and sys.version_info >= (3, 11):
         from cdp_multiplex import MultiplexRelay
-        relay = held = MultiplexRelay(args.profile, focus, args.port, status)
+        relay = held = MultiplexRelay(args.profile, focus, args.port, status, blocked=locked_reason)
     else:
-        relay = Relay(args.profile, focus, args.port, status, hold=args.hold)
+        relay = Relay(args.profile, focus, args.port, status, hold=args.hold, blocked=locked_reason)
         held = relay.held
     stopping = asyncio.Event()
     loop = asyncio.get_running_loop()

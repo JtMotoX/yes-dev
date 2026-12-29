@@ -43,6 +43,7 @@ class MultiplexRelay(Relay):
         self.next_id = 0
         self.stopping = False
         self.opening = None
+        self.stale = False     # replace the connection once a new one can be approved
 
     async def start(self):
         await super().start()
@@ -54,8 +55,7 @@ class MultiplexRelay(Relay):
             if self.stopping:
                 raise RuntimeError("Relay is stopping")
             if self.upstream is not None:
-                if (self.upstream.state is State.OPEN and self.reader is not None and not self.reader.done()
-                        and self.endpoint == read_endpoint(self.profile)):
+                if self.reusable():
                     return
                 await self.retire()
             self.status(held_state="opening")
@@ -75,9 +75,18 @@ class MultiplexRelay(Relay):
     def busy(self):
         return self.lock.locked()
 
+    def shares_open_connection(self):
+        return self.open
+
+    def reusable(self):
+        """Whether the open connection still serves the browser that is running now."""
+        return (self.open and self.endpoint == read_endpoint(self.profile)
+                and (not self.stale or bool(self.blocked())
+                     or any(client.active for client in self.owners.values())))
+
     async def prime(self):
         """Open the shared connection with no client waiting. False if it was already open."""
-        if self.busy() or (self.open and self.endpoint == read_endpoint(self.profile)):
+        if self.busy() or self.reusable():
             return False
         await self.ensure_upstream()
         return True
@@ -306,8 +315,8 @@ class MultiplexRelay(Relay):
                 await self.send_call("Target.detachFromTarget", {"sessionId": client.root})
         except Exception as exc:
             if not self.stopping and self.upstream is not None and self.upstream.state is State.OPEN:
-                LOGGER.warning("Client cleanup failed; retiring shared connection: %s", exc)
-            await self.retire()
+                LOGGER.warning("Client cleanup failed: %s", exc)
+            await self.discard()
         finally:
             self.owners = {session: owner for session, owner in self.owners.items() if owner is not client}
             self.parents = {session: parent for session, parent in self.parents.items() if session in self.owners}
@@ -329,9 +338,9 @@ class MultiplexRelay(Relay):
                 except (TimeoutError, asyncio.CancelledError) as exc:
                     # The browser may have created a session whose reply never
                     # arrived. Its unknown ID cannot be detached individually.
-                    await self.retire()
+                    await self.discard()
                     if isinstance(exc, TimeoutError):
-                        raise RuntimeError("Browser session attachment timed out; shared connection retired") from exc
+                        raise RuntimeError("Browser session attachment timed out") from exc
                     raise
                 client.root = result["sessionId"]
                 client.upstream = self.upstream
@@ -353,7 +362,22 @@ class MultiplexRelay(Relay):
             self.clients.discard(downstream)
             self.status(connections=len(self.clients))
 
+    async def discard(self):
+        """Drop a connection that kept a departed client's state, if it can be replaced.
+
+        While the Mac is locked nothing can approve a new one, so keep it for
+        the clients that still use it and replace it after the unlock. What is
+        left behind has no owner: its events go to nobody.
+        """
+        if self.open and self.blocked() and not self.stopping:
+            if not self.stale:
+                LOGGER.warning("Keeping the shared connection until a new one can be approved")
+            self.stale = True
+            return
+        await self.retire()
+
     async def retire(self):
+        self.stale = False
         if self.upstream is not None:
             try:
                 await asyncio.wait_for(self.upstream.close(), 1)

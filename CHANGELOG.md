@@ -13,6 +13,14 @@ to any callback that takes two arguments. The choice had no effect or raised an
 error, and no later setting could be saved until restart. 1.5.0 fixed the same
 fault in the Speed menu only. The tests now pick every choice in all four menus.
 
+### macOS: a locked Mac no longer collects prompts nobody can approve
+
+While the screen is locked, macOS hides the prompt from Accessibility, so each
+connection through the relay timed out after 20 seconds and left another prompt
+behind. The relay now refuses new connections at once and says the Mac is locked;
+a connection that was already open keeps working, and is kept until the unlock
+even if a client's cleanup fails.
+
 ### macOS: several clients can share the held connection at the same time
 
 **Keep one Chrome connection open** now uses the concurrent relay that Windows has
