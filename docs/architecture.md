@@ -257,6 +257,7 @@ in the data directory.
 | `puffs_mac.py` | The macOS cloud overlay. Its own process. |
 | `focus_guard_mac.py` | The macOS focus guard behind Quiet focus. Its own process. |
 | `cdp_relay.py` | Shared loopback CDP transport, held reuse, client cleanup, and request limits |
+| `keep_open.py` | macOS option: open the browser hidden, hold its connection, and restore both |
 | `relay_windows.py` | Windows relay host, parent identity, status, retry, and owned-child lifecycle |
 | `relay_mac.py` | macOS relay host and early-focus integration |
 | `early_focus_guard_mac.py`, `focus_protocol.py` | Early-focus helper and single-use request policy |

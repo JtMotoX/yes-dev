@@ -13,6 +13,13 @@ to any callback that takes two arguments. The choice had no effect or raised an
 error, and no later setting could be saved until restart. 1.5.0 fixed the same
 fault in the Speed menu only. The tests now pick every choice in all four menus.
 
+### macOS: keep the browser open and connected (off by default)
+
+With **Keep one browser connection open** on, the new **Keep the browser open and
+connected** opens the browser hidden when Yes, Dev starts, reopens it after you quit
+it, and reconnects after a drop. Agents can then keep using the browser while the
+Mac is locked, when no new prompt can be approved.
+
 ### macOS: a locked Mac no longer collects prompts nobody can approve
 
 While the screen is locked, macOS hides the prompt from Accessibility, so each

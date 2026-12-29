@@ -46,6 +46,7 @@ Open **Settings… > Focus & connection**. All focus options are off by default.
 | Quiet focus | Detect a Chrome activation with a matching consent sheet and return focus to the previous app. |
 | Fast focus via local relay | Prepare a short focus-return window before a client connection triggers the prompt. Clients must use the relay address. |
 | Keep one Chrome connection open | With Fast focus, hold an approved Chrome connection and share it among clients. |
+| Keep the browser open and connected | With the held connection, open the browser hidden when needed and reconnect when the connection is lost. |
 
 The focus helpers run only while approval is active. Turning approval off,
 pausing, or choosing Observe only stops the relay and disconnects its clients.
@@ -117,6 +118,23 @@ running when Yes, Dev started is never prompted out of turn. All of this
 removes the repeated prompts, not every reason Chrome comes forward: a tool
 that opens a page in the foreground still brings Chrome to the front, as it
 would over any connection.
+
+Tick **Keep the browser open and connected** below it to have that connection ready
+at any time, for example for agents that work while the Mac is locked. Yes, Dev then:
+
+- opens the browser when Yes, Dev starts, and about 30 seconds after you quit it;
+- connects whenever the browser is running without a connection, including right
+  after an unlock;
+- hides the browser again when it was only on screen for the prompt, or because an
+  agent opened a tab. It stays in the Dock, and stays visible once you click it.
+
+The browser comes to the front for a few seconds while it opens and asks. Yes, Dev
+waits for two seconds without keyboard or mouse input first, and does not repeat a
+prompt you cancel until the browser restarts. Turn the option off to keep the
+browser closed. It needs the browser's standard data folder. Combined with **Start
+Yes, Dev when I log in**, the connection is there after every login.
+
+A connection lost while the Mac is locked comes back only after the unlock.
 
 Message ids are renumbered per client, so nothing in flight for a client that
 left reaches the next one. When a client leaves, the relay undoes what it

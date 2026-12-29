@@ -346,6 +346,8 @@ class YesDev(rumps.App):
             # Open it when Chrome starts and you are in it, not when an agent
             # first connects while you are working elsewhere.
             args += ["--hold", "--prime"]
+            if self.cfg.get("relay_keep_open"):
+                args.append("--keep-open")
         try:
             self.relay = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             log(f"relay started pid={self.relay.pid}")
@@ -663,7 +665,7 @@ class YesDev(rumps.App):
             self.stop_engine()
             self.start_engine()
         if any(old.get(key) != values.get(key) for key in
-               ("relay_enabled", "relay_port", "relay_profile", "relay_hold")):
+               ("relay_enabled", "relay_port", "relay_profile", "relay_hold", "relay_keep_open")):
             self.stop_relay()
             self._relay_retry_at = 0
         if old["arm_minutes"] != values["arm_minutes"] and self.engine_running():

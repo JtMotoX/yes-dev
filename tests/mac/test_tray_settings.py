@@ -164,6 +164,21 @@ class TraySettingsTests(unittest.TestCase):
                     self.assertFalse(again["enabled"])
                     self.assertFalse(again.unreadable)
 
+    def test_keep_open_reaches_the_relay_only_with_a_held_connection(self):
+        for hold, keep, expected in ((True, True, True), (True, False, False), (False, True, False)):
+            with self.subTest(hold=hold, keep=keep), patch.object(tray.subprocess, "Popen") as started:
+                self.app.relay, self.app._relay_retry_at = None, 0
+                self.app.cfg.update(relay_hold=hold, relay_keep_open=keep)
+                self.app.start_relay()
+                self.assertEqual("--keep-open" in started.call_args.args[0], expected)
+
+    def test_changing_keep_open_restarts_the_relay(self):
+        self.app.proc = Mock()
+        self.app.proc.poll.return_value = None
+        with patch.object(self.app, "stop_relay") as stopped, patch.object(self.app, "sync_guard"):
+            self.app.apply_settings({**self.app.cfg, "relay_keep_open": True}, False)
+        stopped.assert_called_once()
+
 
 if __name__ == "__main__":
     unittest.main()

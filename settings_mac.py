@@ -94,8 +94,15 @@ class SettingsWindow:
             "first connects. Clients share that connection, also at the same time (Python 3.11 or "
             "later; before that they take turns). Chrome shows its automation banner "
             "for as long as the connection is held.")
-        self.label(focus, "Saved connection address", 22, 80, 550, 22, bold=True)
-        self.address = self.label(focus, "", 22, 49, 430, 26)
+        self.fields["relay_hold"].setTarget_(self.actions)
+        self.fields["relay_hold"].setAction_("focusChanged:")
+        self.checkbox(focus, "relay_keep_open", "Keep the browser open and connected", 42, 82)
+        self.fields["relay_keep_open"].setToolTip_(
+            "Opens the browser hidden when Yes, Dev starts, reopens it after you quit it, and "
+            "reconnects if the connection drops, so agents can still use it while the Mac is "
+            "locked. Turn this off to keep the browser closed.")
+        self.label(focus, "Saved connection address", 22, 50, 176, 22, bold=True)
+        self.address = self.label(focus, "", 202, 50, 246, 22)
         self.address.setSelectable_(True)
         self.copy_button = self.button(focus, "Copy address", "copyAddress:", 454, 46, 144, 30)
         self.relay_status = self.label(focus, "", 22, 4, 577, 40, secondary=True)
@@ -190,6 +197,7 @@ class SettingsWindow:
         for field in (self.fields["relay_profile"], self.fields["relay_port"], self.fields["relay_hold"],
                       self.browse_button, self.copy_button):
             field.setEnabled_(active)
+        self.fields["relay_keep_open"].setEnabled_(active and bool(self.fields["relay_hold"].state()))
         self.refresh_status()
 
     def refresh_status(self):
@@ -213,6 +221,7 @@ class SettingsWindow:
         login = values.pop("start_at_login")
         values["quiet_focus"] = mode != "off"
         values["relay_enabled"] = mode == "relay"
+        values["relay_keep_open"] = values["relay_keep_open"] and values["relay_hold"]
         try:
             values = validate(values)
             self.owner.apply_settings(values, login)

@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 from contextlib import asynccontextmanager, suppress
+from functools import wraps
 import json
 import logging
 from logging.handlers import RotatingFileHandler
@@ -17,6 +18,7 @@ import time
 import uuid
 
 from cdp_relay import LaunchPrimer, Relay, read_endpoint
+from keep_open import ConnectionKeeper
 from platform_mac import DATA_DIR
 
 ROOT = Path(__file__).resolve().parent
@@ -87,9 +89,24 @@ async def front_pid_with_window():
     return active
 
 
+def pooled(function):
+    """Free what one call to macOS leaves behind.
+
+    AppKit's event loop would; this process has none, and asking once a second
+    otherwise grows it by about 85 MB a day.
+    """
+    @wraps(function)
+    def call(*args):
+        import objc
+        with objc.autorelease_pool():
+            return function(*args)
+    return call
+
+
 LOCKED = "The Mac is locked, so the browser's prompt cannot be approved. Unlock it and reconnect"
 
 
+@pooled
 def locked_reason():
     """LOCKED while the screen is locked, else None.
 
@@ -100,9 +117,101 @@ def locked_reason():
     return LOCKED if (CGSessionCopyCurrentDictionary() or {}).get("CGSSessionScreenIsLocked") else None
 
 
+@pooled
 def idle_seconds():
     from Quartz import CGEventSourceSecondsSinceLastEventType, kCGEventSourceStateCombinedSessionState
     return CGEventSourceSecondsSinceLastEventType(kCGEventSourceStateCombinedSessionState, 0xFFFFFFFF)
+
+
+# The app that owns each standard data folder, under ~/Library/Application Support.
+BROWSERS = {
+    "Google/Chrome": "com.google.Chrome",
+    "Google/Chrome Beta": "com.google.Chrome.beta",
+    "Google/Chrome Dev": "com.google.Chrome.dev",
+    "Google/Chrome Canary": "com.google.Chrome.canary",
+    "BraveSoftware/Brave-Browser": "com.brave.Browser",
+    "BraveSoftware/Brave-Browser-Beta": "com.brave.Browser.beta",
+    "BraveSoftware/Brave-Browser-Nightly": "com.brave.Browser.nightly",
+    "Microsoft Edge": "com.microsoft.edgemac",
+    "Microsoft Edge Beta": "com.microsoft.edgemac.beta",
+}
+
+
+def browser_for(profile):
+    """The browser whose standard data folder this is, or None for any other folder."""
+    support = (Path.home() / "Library/Application Support").resolve()
+    try:
+        bundle = BROWSERS.get(Path(profile).resolve().relative_to(support).as_posix())
+    except ValueError:
+        return None
+    return MacBrowser(bundle) if bundle else None
+
+
+class MacBrowser:
+    """The browser app as the keeper needs it.
+
+    Hidden and frontmost are asked of the app itself. NSRunningApplication's own
+    answers go stale in a process with no AppKit event loop, and a locked Mac
+    hides an app's windows from Accessibility but not these two.
+    """
+
+    def __init__(self, bundle):
+        self.bundle = bundle
+        self.known = None
+
+    @pooled
+    def pid(self):
+        """The browser's pid, the same one for as long as that process lives.
+
+        macOS can miss a running app for a moment, and opening a web app starts
+        a second, short-lived browser process under the same name.
+        """
+        if self.known is not None:
+            try:
+                os.kill(self.known, 0)
+                return self.known
+            except OSError:
+                self.known = None
+        from AppKit import NSRunningApplication
+        apps = NSRunningApplication.runningApplicationsWithBundleIdentifier_(self.bundle)
+        if apps:
+            self.known = apps[0].processIdentifier()
+        return self.known
+
+    @pooled
+    def attribute(self, name):
+        from ApplicationServices import AXUIElementCreateApplication, AXUIElementSetMessagingTimeout
+        from watcher_mac import _attr
+        pid = self.pid()
+        if pid is None:
+            return None
+        element = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(element, .5)
+        return _attr(element, name)
+
+    def hidden(self):
+        value = self.attribute("AXHidden")
+        return None if value is None else bool(value)
+
+    def frontmost(self):
+        return bool(self.attribute("AXFrontmost"))
+
+    @pooled
+    def windows(self):
+        value = self.attribute("AXWindows")
+        return None if value is None else len(value)
+
+    async def open(self):
+        # A running browser with no window opens one. Chrome and Brave come
+        # forward despite -g and -j, so the keeper hides them afterwards.
+        await _output("/usr/bin/open", "-g", "-j", "-b", self.bundle)
+
+    @pooled
+    def hide(self):
+        from AppKit import NSRunningApplication
+        app = NSRunningApplication.runningApplicationWithProcessIdentifier_(self.pid() or -1)
+        if app is not None:
+            app.hide()
 
 
 class MacFocus:
@@ -236,9 +345,17 @@ async def run(args):
                     return read_endpoint(args.profile)
                 except (OSError, ValueError):
                     return None
-            primer = LaunchPrimer(held, current_endpoint,
-                                  lambda endpoint: listener_pid(endpoint.port),
-                                  front_pid_with_window, idle_seconds)
+            async def endpoint_pid(endpoint):
+                return await listener_pid(endpoint.port)
+            browser = browser_for(args.profile) if args.keep_open else None
+            if browser is not None:
+                primer = ConnectionKeeper(held, browser, current_endpoint, endpoint_pid,
+                                          idle_seconds, locked_reason)
+            else:
+                if args.keep_open:
+                    LOGGER.warning("Keep open needs the browser's standard data folder; connecting as usual")
+                primer = LaunchPrimer(held, current_endpoint, endpoint_pid,
+                                      front_pid_with_window, idle_seconds)
         while not stopping.is_set():
             if args.exit_with_parent and os.getppid() != parent:
                 break
@@ -279,6 +396,9 @@ def main():
     p.add_argument("--prime", action="store_true",
                    help="with --hold, open that connection as soon as a newly started Chrome is "
                         "frontmost and idle, so no client triggers the prompt later")
+    p.add_argument("--keep-open", action="store_true",
+                   help="with --hold and --prime, also open the browser hidden when it is not "
+                        "running, and reconnect whenever the connection is lost")
     a = p.parse_args()
     if not 1024 <= a.port <= 65535:
         p.error("port must be between 1024 and 65535")
