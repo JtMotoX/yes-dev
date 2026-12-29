@@ -107,8 +107,9 @@ def read_endpoint(profile: Path) -> Endpoint:
         if sys.platform != "darwin":
             raise
         # macOS 27 denies this without asking, and only adds a switch, set to off.
+        name = "YesDev" if getattr(sys, "frozen", False) else "the Python that runs Yes, Dev"
         raise PermissionError("macOS blocks access to the browser's data folder. Allow it in System Settings > "
-                              "Privacy & Security > Files & Folders, under the Python that runs Yes, Dev") from None
+                              f"Privacy & Security > Files & Folders, under {name}") from None
     if (len(data) < 2 or not data[0].isdigit() or not 0 < int(data[0]) <= 65535
             or not re.fullmatch(r"/devtools/browser/[A-Za-z0-9-]+", data[1])):
         raise ValueError("Chrome's debugging endpoint is invalid")

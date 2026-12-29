@@ -34,6 +34,18 @@ LAUNCH_AGENTS = Path.home() / "Library" / "LaunchAgents"
 PLIST_PATH = LAUNCH_AGENTS / f"{BUNDLE_ID}.plist"
 
 
+def in_app() -> bool:
+    """True inside YesDev.app, False when run from source."""
+    return bool(getattr(sys, "frozen", False))
+
+
+def helper_command(script: Path | str) -> list[str]:
+    """How to start one of our helper scripts; its arguments follow. See mac_app."""
+    if in_app():
+        return [sys.executable, "--helper", Path(script).stem]
+    return [sys.executable, str(script)]
+
+
 def ensure_data_dir() -> None:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -121,10 +133,10 @@ def accessibility_settings_url() -> str:
 # LaunchAgent plist under ~/Library/LaunchAgents. RunAtLoad starts it at login;
 # KeepAlive is deliberately false so a user Quit stays quit until next login.
 #
-# Note on packaging: run as a loose script and the Accessibility grant attaches
-# to the python binary, which is fragile and far too broad. A signed .app should
-# instead register a login item with SMAppService. This plist is the script-mode
-# path, useful during development.
+# Run as a loose script, the Accessibility grant attaches to the python binary,
+# which is fragile and far too broad, and this plist is what starts it at login.
+# YesDev.app registers itself as a login item with SMAppService instead, so macOS
+# lists it by name under Open at Login.
 
 _PLIST_TEMPLATE = """<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
@@ -146,12 +158,42 @@ _PLIST_TEMPLATE = """<?xml version="1.0" encoding="UTF-8"?>
 """
 
 
+def _login_item():
+    from ServiceManagement import SMAppService
+    return SMAppService.mainAppService()
+
+
+def _login_item_enabled() -> bool:
+    from ServiceManagement import SMAppServiceStatusEnabled
+    return _login_item().status() == SMAppServiceStatusEnabled
+
+
 def autostart_enabled() -> bool:
+    if in_app():
+        return _login_item_enabled()
     return PLIST_PATH.exists()
+
+
+def adopt_script_autostart() -> bool:
+    """In the app: take over start at login from the script's LaunchAgent, if it was on.
+
+    Both would otherwise start at login, and whichever came first would win. A test
+    run with its own data folder leaves the user's login items alone.
+    """
+    if not in_app() or "YESDEV_DATA_DIR" in os.environ or not PLIST_PATH.exists():
+        return False
+    enable_autostart(Path(sys.executable))
+    PLIST_PATH.unlink()
+    return True
 
 
 def enable_autostart(script_path: Path) -> None:
     """Write and load the LaunchAgent so the tray starts at login."""
+    if in_app():
+        ok, error = _login_item().registerAndReturnError_(None)
+        if not ok and not _login_item_enabled():
+            raise RuntimeError(str(error))
+        return
     import subprocess
 
     LAUNCH_AGENTS.mkdir(parents=True, exist_ok=True)
@@ -173,6 +215,11 @@ def enable_autostart(script_path: Path) -> None:
 
 
 def disable_autostart() -> None:
+    if in_app():
+        ok, error = _login_item().unregisterAndReturnError_(None)
+        if not ok and _login_item_enabled():
+            raise RuntimeError(str(error))
+        return
     import subprocess
 
     if PLIST_PATH.exists():

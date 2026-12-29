@@ -47,7 +47,7 @@ python3 yes_dev_mac.py
 
 Grant **Accessibility** to that interpreter in System Settings > Privacy &
 Security > Accessibility. The app's **Accessibility** menu item opens the page.
-Use **Settings…** for configuration. A signed macOS `.app` is not included.
+Use **Settings…** for configuration. To build a Mac app, see the [macOS guide](docs/macos.md#yesdevapp).
 
 The recorded native tests used macOS 26 and Chrome 152–154. Version 1.6.0
 includes shared relay fixes tested on Windows; no new macOS native test run
@@ -61,7 +61,7 @@ The Windows tray exposes approval settings directly. On macOS, they are in
 | Control | Behavior |
 |---|---|
 | **On** | Enable or stop automatic approval. |
-| **Start at login** | Create a Windows Startup shortcut or macOS LaunchAgent. |
+| **Start at login** | Create a Windows Startup shortcut, a macOS login item for YesDev.app, or a LaunchAgent when run from source. |
 | **Stay on for** | Set a disarm timer or choose **Until I turn it off**. |
 | **Speed** / check interval | Windows choices are 150, 250, or 750 ms. |
 | **Approve notice** | Floating puffs, toast, or silent. |

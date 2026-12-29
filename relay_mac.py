@@ -19,7 +19,7 @@ import uuid
 
 from cdp_relay import LaunchPrimer, Relay, read_endpoint
 from keep_open import ConnectionKeeper
-from platform_mac import DATA_DIR
+from platform_mac import DATA_DIR, helper_command
 
 ROOT = Path(__file__).resolve().parent
 LOGGER = logging.getLogger("yesdev.relay")
@@ -235,7 +235,7 @@ class MacFocus:
         self.runtime = tempfile.TemporaryDirectory(prefix="yesdev-relay-", dir="/tmp")
         run = Path(self.runtime.name) / "run"
         self.process = await asyncio.create_subprocess_exec(
-            sys.executable, str(ROOT / "early_focus_guard_mac.py"),
+            *helper_command(ROOT / "early_focus_guard_mac.py"),
             "--browser-pid", str(pid), "--profile", str(self.profile),
             "--runtime-dir", str(run), "--log-path", str(self.log_path), "--exit-with-parent",
             "--parent-pid", str(os.getpid()),

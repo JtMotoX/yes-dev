@@ -5,6 +5,12 @@ measured - the numbers are from this repo's own runs, not estimates.
 
 ## Unreleased
 
+### macOS: YesDev.app
+
+YesDev can now be built as a signed Mac app, so System Settings lists YesDev instead
+of python3.13. Signed with the same certificate, a new build keeps its permissions;
+start at login moves from the script to the app by itself.
+
 ### Windows: restarting the engine no longer extends Stay on for
 
 A crash, a burst pause, or a changed option such as Speed restarts the approval

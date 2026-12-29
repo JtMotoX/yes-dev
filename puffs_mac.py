@@ -383,7 +383,7 @@ def serve() -> None:
     _debug("serve: exiting")
 
 
-if __name__ == "__main__":
+def main() -> int:
     if "--serve" in sys.argv:
         serve()
     else:
@@ -397,3 +397,8 @@ if __name__ == "__main__":
             time.sleep(1.8)
         time.sleep(2.5)
         client.shutdown()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

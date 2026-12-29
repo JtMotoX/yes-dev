@@ -109,7 +109,9 @@ class RelayTests(unittest.IsolatedAsyncioTestCase):
         self.relay.status = lambda **values: statuses.append(values)
         blocked = patch.object(Path, "read_text", side_effect=PermissionError(1, "Operation not permitted"))
         with blocked, patch.object(cdp_relay.sys, "platform", "darwin"):
-            self.assertIn("Files & Folders", await self.http())
+            self.assertIn("Files & Folders, under the Python that runs", await self.http())
+            with patch.object(cdp_relay.sys, "frozen", True, create=True):
+                self.assertIn("Files & Folders, under YesDev", await self.http())
             client = await self.client()
             await asyncio.wait_for(client.wait_closed(), 2)
         self.assertTrue(any("Files & Folders" in s.get("last_error", "") for s in statuses))

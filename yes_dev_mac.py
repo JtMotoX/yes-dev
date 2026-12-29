@@ -53,7 +53,7 @@ import platform_mac
 import puffs                     # the icon is drawn from the same cloud renderer
 from platform_mac import (
     APP_NAME, APP_SLUG, CONFIG_PATH, DATA_DIR, LOG_PATH, TRAY_LOG,
-    accessibility_settings_url, ensure_data_dir, is_trusted,
+    accessibility_settings_url, ensure_data_dir, helper_command, is_trusted,
 )
 
 WATCHER = BASE / "watcher_mac.py"
@@ -226,7 +226,7 @@ class YesDev(rumps.App):
     def start_engine(self) -> None:
         if self.engine_running():
             return
-        args = [sys.executable, str(WATCHER),
+        args = [*helper_command(WATCHER),
                 "--interval-ms", str(self.cfg["poll_ms"]),
                 "--log-path", str(LOG_PATH),
                 # If this tray dies without cleaning up, the engine stops itself.
@@ -308,7 +308,7 @@ class YesDev(rumps.App):
             self.stop_guard()
 
     def start_guard(self) -> None:
-        args = [sys.executable, str(FOCUS_GUARD), "--exit-with-parent", "--parent-pid", str(os.getpid())]
+        args = [*helper_command(FOCUS_GUARD), "--exit-with-parent", "--parent-pid", str(os.getpid())]
         if self.cfg["include_edge"]:
             args.append("--include-edge")
         if self.cfg["include_brave"]:
@@ -341,7 +341,7 @@ class YesDev(rumps.App):
         if time.monotonic() < self._relay_retry_at:
             return
         self._relay_retry_at = time.monotonic() + 10
-        args = [sys.executable, str(RELAY), "--profile", self.cfg["relay_profile"],
+        args = [*helper_command(RELAY), "--profile", self.cfg["relay_profile"],
                 "--port", str(self.cfg["relay_port"]), "--exit-with-parent",
                 "--parent-pid", str(os.getpid())]
         if self.cfg.get("relay_hold"):
@@ -484,7 +484,7 @@ class YesDev(rumps.App):
             # answer is collected in _poll_burst_dialog and _asking is the guard
             # against re-entry.
             self._asking = subprocess.Popen(
-                [sys.executable, str(BURST_DIALOG), str(count), APP_NAME],
+                [*helper_command(BURST_DIALOG), str(count), APP_NAME],
                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
             self._asking_count = count
         except Exception as exc:
@@ -531,7 +531,7 @@ class YesDev(rumps.App):
             try:
                 import puffs
                 # Same client, same stdin protocol - only the overlay differs.
-                self._puffs = puffs.PuffClient(log=log, script=OVERLAY)
+                self._puffs = puffs.PuffClient(log=log, command=helper_command(OVERLAY))
             except Exception:
                 import traceback
                 log(f"  puff client FAILED: {traceback.format_exc()}")
@@ -566,7 +566,7 @@ class YesDev(rumps.App):
         """A user-visible notification, when the platform allows one.
 
         Notification Center refuses notifications from an unbundled script, so
-        this quietly degrades to the log until Yes, Dev ships as a signed .app.
+        run from source this quietly degrades to the log.
         """
         log(f"notify: {message}")
         try:
@@ -743,7 +743,15 @@ class YesDev(rumps.App):
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--settings", action="store_true", help="open the settings window on launch")
+    parser.add_argument("--start-at-login", choices=("on", "off"), help="change this setting, then exit")
     opts = parser.parse_args()
+    if opts.start_at_login:
+        if opts.start_at_login == "on":
+            platform_mac.enable_autostart(Path(__file__).resolve())
+        else:
+            platform_mac.disable_autostart()
+        print("start at login:", "on" if platform_mac.autostart_enabled() else "off")
+        return 0
     # One tray instance; a second would fight the first over the engine.
     if not platform_mac.acquire_single_instance("tray"):
         log("another instance is already running - exiting")
@@ -755,6 +763,12 @@ def main() -> int:
     # declare: menu-bar item only, no Dock presence.
     NSApplication.sharedApplication().setActivationPolicy_(
         NSApplicationActivationPolicyAccessory)
+
+    try:
+        if platform_mac.adopt_script_autostart():
+            log("start at login moved from the script's LaunchAgent to this app")
+    except Exception as exc:
+        log(f"start at login stays with the script's LaunchAgent: {exc!r}")
 
     app = YesDev()
     if not is_trusted():

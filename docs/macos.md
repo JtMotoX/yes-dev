@@ -20,9 +20,27 @@ app path changes, check Accessibility permission and recreate **Start at login**
 
 Grant **Accessibility** to the Python interpreter in System Settings > Privacy &
 Security > Accessibility. The menu's **Accessibility** item opens the permission
-page. The app cannot approve prompts without this permission. A source app grants
-access to that interpreter; there is no signed macOS `.app` in this release.
+page. The app cannot approve prompts without this permission. Run from source, the
+permission belongs to that interpreter, so macOS lists it as Python, and
 **Start at login** writes a per-user LaunchAgent.
+
+## YesDev.app
+
+Built as an app, YesDev appears under its own name in Privacy & Security, the menu
+bar list and Open at Login. From a clean checkout on `main`:
+
+```bash
+uv run --no-project --python 3.13 --with-requirements requirements.txt \
+  --with-requirements packaging/macos-requirements.txt \
+  python packaging/build_macos.py --output ~/builds/yesdev
+```
+
+Quit YesDev, replace `/Applications/YesDev.app` with the new one, and open it. The
+build signs with a code signing certificate named `YesDev Code Signing` from your
+keychain; a self-signed one is enough on your own Mac. macOS recognizes the app by
+that certificate, so an update keeps its permissions. With `--sign -` there is no
+certificate, and every build has to be allowed again. The app uses the same settings
+and logs as the source version, and takes over **Start at login** from it.
 
 On macOS 27, the permission is **System & App Protection Override** in Privacy &
 Security. It can be limited to the browsers that Yes, Dev should approve; choose
@@ -165,7 +183,7 @@ banner for as long as the connection is held.
   navigation**. `defaults read -g AppleKeyboardUIMode` returning 2 or 3 indicates
   that it is enabled. Without it, the engine skips that fallback and retries.
 - Login startup has not been verified across a real logout/login in the recorded
-  macOS checks. No signed app bundle is provided.
+  macOS checks. The app bundle is not notarized, so build it on the Mac that runs it.
 - Clouds use the screen with the menu bar. Approval matching does not depend on
   the overlay's coordinates.
 
