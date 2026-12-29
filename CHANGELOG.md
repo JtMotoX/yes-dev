@@ -5,14 +5,6 @@ measured - the numbers are from this repo's own runs, not estimates.
 
 ## Unreleased
 
-### Windows: tray menu choices no longer prevent settings from saving
-
-Picking a choice under **Stay on for**, **Approve notice**, or **Pause on burst**
-stored the menu item itself instead of its value, because pystray passes the item
-to any callback that takes two arguments. The choice had no effect or raised an
-error, and no later setting could be saved until restart. 1.5.0 fixed the same
-fault in the Speed menu only. The tests now pick every choice in all four menus.
-
 ### macOS: keep the browser open and connected (off by default)
 
 With **Keep one browser connection open** on, the new **Keep the browser open and
@@ -108,6 +100,29 @@ permissions that macOS 27 needs.
 macOS 27 changed how `lsappinfo` prints a process ID, so the relay never saw the
 browser in front. **Keep one Chrome connection open** then waited for the first
 client instead of asking when you open the browser. Both formats now work.
+
+## 1.6.3 - 2026-12-28
+
+### Windows approval and status recovery
+
+The supervisor recreates its temporary folder before starting a worker if
+cleanup removed it. When many prompts arrive together, it gives the next free
+slot to a browser process without a worker. New dialogs take priority over
+repeated attempts for the same browser.
+
+The status heartbeat keeps trying after a failed write, even if the error
+log is also unavailable. This lets status updates resume when space is
+available again.
+
+### Windows: tray menu choices no longer prevent settings from saving
+
+Picking a choice under **Stay on for**, **Approve notice**, or **Pause on burst**
+stored the menu item itself instead of its value, because pystray passes the item
+to any callback that takes two arguments. The choice had no effect or raised an
+error, and no later setting could be saved until restart. 1.5.0 fixed the same
+fault in the Speed menu only. The tests now pick every choice in all four menus.
+Thanks to [@JtMotoX](https://github.com/JtMotoX) for
+[PR #24](https://github.com/dev-newb/yes-dev/pull/24).
 
 ## 1.6.2 - 2026-10-29
 
