@@ -162,8 +162,9 @@ def icon_path(state: str) -> str:
 PLAIN_H_PT = 16      # an outline looks larger than a filled shape of the same height
 PLAIN_LOBES = ((28, 31.2, 20), (50, 37.4, 26), (72, 31.2, 19), (40, 44.5, 17), (62, 42.1, 15))
 PLAIN_BASE = (24, 12.5, 78, 32.8)
-PLAIN_LINE = 6
-PLAIN_VERSION = 1    # bump when the drawing changes, so cached files are dropped
+PLAIN_LINE = 4.5     # about as thick as the lines of the icons around it
+PLAIN_MARK = 5.4     # the check and the bars
+PLAIN_VERSION = 2    # bump when the drawing changes, so cached files are dropped
 
 
 def plain_icon_path(state: str) -> str:
@@ -199,15 +200,15 @@ def plain_icon_path(state: str) -> str:
     cloud(0, strength)
     cloud(PLAIN_LINE, 0)
     if state == "on":
-        line([(36.5, 36.5), (45.5, 45.5), (64.5, 25.5)], 7.5)
+        line([(36.5, 36.5), (45.5, 45.5), (64.5, 25.5)], PLAIN_MARK)
     elif state == "paused":
-        for x in (39, 54):
-            d.rounded_rectangle([x * k, 25 * k, (x + 8) * k, 47 * k], 2.5 * k, fill=strength)
+        for x in (43, 58):
+            line([(x, 26), (x, 46)], PLAIN_MARK)
     elif state == "observing":
         lid = [(31 + 38 * t / 24, 19 * t / 24 * (1 - t / 24)) for t in range(25)]
-        line([(x, 36 - y * 2) for x, y in lid], 5)
-        line([(x, 36 + y * 2) for x, y in lid], 5)
-        d.ellipse([45 * k, 31 * k, 55 * k, 41 * k], fill=strength)
+        line([(x, 36 - y * 2) for x, y in lid], PLAIN_LINE * .85)
+        line([(x, 36 + y * 2) for x, y in lid], PLAIN_LINE * .85)
+        d.ellipse([45.6 * k, 31.6 * k, 54.4 * k, 40.4 * k], fill=strength)
 
     alpha = alpha.crop(alpha.getbbox())
     h_px = PLAIN_H_PT * ICON_SCALE
