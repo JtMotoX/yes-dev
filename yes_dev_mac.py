@@ -48,6 +48,7 @@ except ImportError:
 
 from AppKit import (
     NSApplication, NSApplicationActivationPolicyAccessory, NSApplicationActivationPolicyRegular,
+    NSStatusItemBehaviorRemovalAllowed,
 )
 from PIL import Image, ImageDraw, ImageOps
 
@@ -486,6 +487,7 @@ class YesDev(rumps.App):
                     self.start_engine()      # first run, or engine died - restart it
             self.sync_guard()        # start it, or restart it if it died
             self.sync_dock()
+            self.follow_menu_bar()
             self._read_log()
             self.refresh()
         except Exception:
@@ -748,14 +750,41 @@ class YesDev(rumps.App):
         if app.activationPolicy() != wanted:
             app.setActivationPolicy_(wanted)
 
-    def sync_menu_bar(self) -> None:
-        """Show or hide the icon. macOS remembers this between launches, so set both.
+    def _status_item(self):
+        return getattr(getattr(self, "_nsapp", None), "nsstatusitem", None)
 
-        Not every second like the Dock: the user can also hide it in System Settings.
-        """
-        item = getattr(getattr(self, "_nsapp", None), "nsstatusitem", None)
+    def sync_menu_bar(self) -> None:
+        """Show or hide the icon. macOS remembers this between launches, so set both."""
+        item = self._status_item()
         if item is not None:
             item.setVisible_(self.cfg["keep_in_menu_bar"])
+
+    def start_menu_bar(self) -> None:
+        """Let the user drag the icon off the menu bar, and respect a removal since the last run."""
+        item = self._status_item()
+        if item is None:
+            return
+        item.setBehavior_(NSStatusItemBehaviorRemovalAllowed)
+        if self.cfg["keep_in_menu_bar"]:
+            self.follow_menu_bar()
+        self.sync_menu_bar()
+
+    def follow_menu_bar(self) -> None:
+        """The user can also remove the icon, or bring it back, outside Settings.
+
+        isVisible stays True for an icon that is out of sight because the menu bar is
+        full or an app like Thaw tucked it away (checked with Thaw on macOS 27.3). It also
+        stays True when System Settings > Menu Bar does not allow the icon, so that switch
+        cannot be followed.
+        """
+        item = self._status_item()
+        if item is None or bool(item.isVisible()) == self.cfg["keep_in_menu_bar"]:
+            return
+        shown = self.cfg["keep_in_menu_bar"] = bool(item.isVisible())
+        log(f"menu bar icon {'shown' if shown else 'removed'} outside Settings")
+        self.cfg.save()
+        if self._settings is not None:
+            self._settings.menu_bar_changed(shown)
 
     def resume(self) -> None:
         """Approve again after a pause. A time limit starts over, as when turned on."""

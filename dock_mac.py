@@ -92,7 +92,7 @@ def install(tray) -> None:
     """Before tray.run(): use the delegate above, and stop the helpers on any quit."""
     AppDelegate.tray = tray
     rumps.rumps.NSApp = AppDelegate
-    rumps.events.before_start.register(tray.sync_menu_bar)      # the icon exists by then
+    rumps.events.before_start.register(tray.start_menu_bar)     # the icon exists by then
     # Cmd-Q and the Dock's Quit do not go through the menu bar's Quit item.
     rumps.events.before_quit.register(tray.shutdown)
     app = NSApplication.sharedApplication()

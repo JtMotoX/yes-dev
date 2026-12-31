@@ -126,6 +126,16 @@ def accessibility_settings_url() -> str:
     return "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
 
 
+def open_menu_bar_settings() -> None:
+    """Where macOS 26 and later allow each app's menu bar icon.
+
+    An app cannot read that switch: with it off, the icon still reports being visible
+    and looks the same as one that Thaw tucked away (measured on macOS 27.3).
+    """
+    import subprocess
+    subprocess.run(["open", "x-apple.systempreferences:com.apple.ControlCenter-Settings.extension"], check=False)
+
+
 # --------------------------------------------------------------------------
 # Autostart via LaunchAgent
 # --------------------------------------------------------------------------

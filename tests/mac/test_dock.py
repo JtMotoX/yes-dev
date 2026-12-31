@@ -81,7 +81,7 @@ class LaunchTests(unittest.TestCase):
 class DelegateTests(unittest.TestCase):
     def setUp(self):
         # Not a Mock: PyObjC turns a callable class attribute into a method.
-        self.tray = SimpleNamespace(on_settings=Mock(), shutdown=Mock(), sync_menu_bar=Mock())
+        self.tray = SimpleNamespace(on_settings=Mock(), shutdown=Mock(), start_menu_bar=Mock())
         with patch.object(dock_mac, "NSApplication") as self.application, \
              patch.object(dock_mac.rumps.rumps, "NSApp", dock_mac.rumps.rumps.NSApp), \
              patch.object(dock_mac.rumps.events.before_start, "register") as self.on_start, \
@@ -100,7 +100,7 @@ class DelegateTests(unittest.TestCase):
         self.on_quit.assert_called_once_with(self.tray.shutdown)
 
     def test_the_menu_bar_choice_applies_from_the_start(self):
-        self.on_start.assert_called_once_with(self.tray.sync_menu_bar)
+        self.on_start.assert_called_once_with(self.tray.start_menu_bar)
 
     def test_the_menus_provide_the_usual_shortcuts(self):
         bar = self.application.sharedApplication().setMainMenu_.call_args.args[0]
@@ -154,7 +154,51 @@ class MenuBarIconTests(unittest.TestCase):
                     helper.assert_not_called()
 
     def test_before_the_icon_exists_nothing_happens(self):
-        bare_tray().sync_menu_bar()
+        for step in ("sync_menu_bar", "start_menu_bar", "follow_menu_bar"):
+            app = bare_tray()
+            getattr(app, step)()
+            self.assertIs(app.cfg["keep_in_menu_bar"], True)
+
+    def with_icon(self, visible, keep):
+        class Saved(dict):
+            save = Mock()
+        app = bare_tray()
+        app.cfg = Saved(DEFAULTS, keep_in_menu_bar=keep)
+        app._nsapp = Mock()
+        self.icon = app._nsapp.nsstatusitem
+        self.icon.isVisible.return_value = visible
+        self.icon.setVisible_.side_effect = lambda shown: setattr(self.icon.isVisible, "return_value", shown)
+        app._settings = Mock()
+        return app
+
+    def test_removing_it_or_bringing_it_back_elsewhere_changes_the_setting(self):
+        for visible in (False, True):
+            app = self.with_icon(visible, keep=not visible)
+            with self.subTest(visible=visible), patch.object(tray, "log"):
+                app.follow_menu_bar()
+                app.follow_menu_bar()
+                self.assertIs(app.cfg["keep_in_menu_bar"], visible)
+                app.cfg.save.assert_called_once_with()
+                app._settings.menu_bar_changed.assert_called_once_with(visible)
+                self.icon.setVisible_.assert_not_called()
+
+    def test_at_launch_a_removal_counts_and_a_hidden_icon_stays_hidden(self):
+        for visible, keep, result in ((False, True, False), (True, False, False), (True, True, True)):
+            app = self.with_icon(visible, keep)
+            with self.subTest(visible=visible, keep=keep), patch.object(tray, "log"):
+                app.start_menu_bar()
+                self.icon.setBehavior_.assert_called_once_with(tray.NSStatusItemBehaviorRemovalAllowed)
+                self.assertIs(app.cfg["keep_in_menu_bar"], result)
+                self.assertIs(self.icon.isVisible(), result)
+
+    def test_the_icon_is_followed_while_running(self):
+        app = self.with_icon(False, keep=True)
+        for name in ("_poll_burst_dialog", "engine_running", "sync_guard", "sync_dock", "_read_log"):
+            setattr(app, name, Mock())
+        app.cfg.unreadable = False
+        with patch.object(tray, "log"):
+            app._tick()
+        self.assertIs(app.cfg["keep_in_menu_bar"], False)
 
 
 class SettingsWindowTests(unittest.TestCase):
@@ -189,6 +233,21 @@ class SettingsWindowTests(unittest.TestCase):
         self.settings.save()
         self.assertTrue(self.settings.is_open)
         self.settings.window.close.assert_not_called()
+
+    def test_removing_the_menu_bar_icon_unticks_its_box_and_keeps_other_edits(self):
+        self.settings.fields["poll_ms"].setStringValue_("777")
+        self.settings.menu_bar_changed(False)
+        self.assertFalse(self.settings.fields["keep_in_menu_bar"].state())
+        self.assertEqual(self.settings.fields["poll_ms"].stringValue(), "777")
+        self.settings.save()
+        self.assertIs(self.owner.apply_settings.call_args.args[0]["keep_in_menu_bar"], False)
+
+    def test_icon_missing_opens_the_menu_bar_page(self):
+        with patch("subprocess.run") as run:
+            self.settings.actions.menuBar_(None)
+        command = run.call_args.args[0]
+        self.assertEqual(command[0], "open")
+        self.assertIn("ControlCenter-Settings", command[1])
 
     def test_opening_again_keeps_unsaved_edits_until_it_is_closed(self):
         self.settings.fields["poll_ms"].setStringValue_("777")

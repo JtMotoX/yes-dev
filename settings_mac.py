@@ -43,6 +43,9 @@ class _YesDevSettingsActions(NSObject):
     def focusChanged_(self, sender):
         self.controller.focus_changed()
 
+    def menuBar_(self, sender):
+        platform_mac.open_menu_bar_settings()
+
     def accessibility_(self, sender):
         self.controller.owner.on_grant_accessibility(None)
         self.controller.refresh_status()
@@ -82,6 +85,11 @@ class SettingsWindow:
         self.checkbox(general, "keep_in_menu_bar", "Keep 'Yes, Dev' in the menubar when running", 22, 267)
         self.fields["keep_in_menu_bar"].setToolTip_(
             "Without the icon, open Yes, Dev from Applications or the Dock to get Settings.")
+        self.fields["keep_in_menu_bar"].setFrameSize_((420, 26))
+        self.button(general, "Icon missing?", "menuBar:", 454, 265, 144, 30).setToolTip_(
+            "macOS has its own switch for this icon, and both have to be on. This opens System "
+            "Settings > Menu Bar, where YesDev has to be allowed. An app that tidies the menu "
+            "bar can also have hidden the icon.")
         self.checkbox(general, "color_icon", "Use a colored menu bar icon", 22, 239)
         self.popup(general, "notify_style", "Approval notice", [
             ("Floating puffs", "puffs"), ("Toast card", "toast"), ("Silent", "none")], 208)
@@ -221,6 +229,10 @@ class SettingsWindow:
         """Every way of closing ends here: Save, Cancel, Esc, Cmd-W, the red button."""
         self.is_open = False
         self.owner.sync_dock()
+
+    def menu_bar_changed(self, shown):
+        """The icon was removed or brought back outside Settings; other edits stay."""
+        self.fields["keep_in_menu_bar"].setState_(int(shown))
 
     def focus_changed(self):
         active = self.choices["focus_mode"][self.fields["focus_mode"].indexOfSelectedItem()] == "relay"

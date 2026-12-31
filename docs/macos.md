@@ -48,7 +48,10 @@ Dock through **Options > Keep in Dock**. It has a running dot and a place in Cmd
 while Settings is open; tick **Keep 'Yes, Dev' in the dock when running** to have them
 all the time. Closing Settings leaves YesDev running, while Cmd-Q or **Quit** stops it
 and its helpers. Started at login, it shows no window. Untick **Keep 'Yes, Dev' in the
-menubar when running** to hide the menu bar icon.
+menubar when running** to hide the menu bar icon, or hold Cmd and drag the icon off
+the menu bar, which unticks it for you. macOS has its own switch in **System Settings >
+Menu Bar**, and the icon needs both; YesDev cannot see or change that one. It
+stays on after you drag the icon off; **Icon missing?** opens it.
 
 On macOS 27, the permission is **System & App Protection Override** in Privacy &
 Security. It can be limited to the browsers that Yes, Dev should approve; choose

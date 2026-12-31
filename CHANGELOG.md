@@ -5,6 +5,12 @@ measured - the numbers are from this repo's own runs, not estimates.
 
 ## Unreleased
 
+### macOS: removing the menu bar icon unticks its setting
+
+Cmd-dragging YesDev's icon off the menu bar now unticks **Keep 'Yes, Dev' in the menubar
+when running**, and ticking that brings it back. macOS has its own switch, which apps cannot
+read; **Icon missing?** opens it.
+
 ### macOS: open Settings from the Dock or Applications
 
 Opening YesDev while it runs now shows Settings, so the menu bar icon can be hidden.
