@@ -16,6 +16,7 @@ WINDOW_WAIT_S = 5.0      # for a running browser that shows no window to open on
 HIDE_AFTER_S = 20.0      # hide a browser we opened even if it never offers an endpoint
 RETRY_FIRST_S = 30.0     # after a failed connection, doubling up to ...
 RETRY_MAX_S = 600.0
+UNREACHABLE_S = 300.0    # without a connection for this long, tell the user
 
 
 def _refused(exc):
@@ -59,6 +60,8 @@ class ConnectionKeeper:
         self.opened_at = None        # we opened it, and have not hidden it yet
         self.was_hidden = False
         self.said = None
+        self.problem = ""            # for the user; see alerts.RELAY_PROBLEMS
+        self.failing_since = None
         self.reset()
 
     def reset(self):
@@ -78,7 +81,25 @@ class ConnectionKeeper:
                 "refused": "the prompt was cancelled; not asking again until the browser restarts",
                 "connected": "connected"}[state])
         self.said = state
+        self.judge(state)
         return state
+
+    def judge(self, state):
+        """Decide whether the user should hear about it.
+
+        Typing and retries keep the last answer. A locked Mac only stops the clock, or
+        every unlock would report the same problem again.
+        """
+        if state in ("held", "connected", "closed", "opening"):
+            self.problem = ""
+        if state in ("held", "connected", "closed", "opening", "blocked"):
+            self.failing_since = None
+        elif state in ("failed", "starting") and self.failing_since is None:
+            self.failing_since = self.clock()
+        if state == "refused":
+            self.problem = "cancelled"
+        elif self.failing_since is not None and self.clock() - self.failing_since >= UNREACHABLE_S:
+            self.problem = "unreachable"
 
     async def step(self):
         now = self.clock()

@@ -79,7 +79,7 @@ class FakeHeld:
         return True
 
 
-class KeeperTests(unittest.IsolatedAsyncioTestCase):
+class KeeperCase(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.now, self.idle, self.reason, self.endpoint = 1000.0, 60.0, None, None
         self.held, self.browser = FakeHeld(self), FakeBrowser(self)
@@ -100,6 +100,8 @@ class KeeperTests(unittest.IsolatedAsyncioTestCase):
         self.browser.start()
         await self.ticks("connected", "held")
 
+
+class KeeperTests(KeeperCase):
     async def test_at_start_it_opens_connects_and_hides_the_browser(self):
         await self.ticks("closed")
         self.now += keep_open.START_AFTER_S
@@ -302,6 +304,54 @@ class KeeperTests(unittest.IsolatedAsyncioTestCase):
         self.held.open, self.held.endpoint = True, FIRST
         await self.ticks("held")
         self.assertEqual(self.held.asked, 0)
+
+
+class ProblemTests(KeeperCase):
+    """When the user should hear about it; see alerts.RELAY_PROBLEMS."""
+
+    async def test_a_cancelled_prompt_is_reported_at_once_until_the_browser_restarts(self):
+        self.browser.start()
+        self.held.error = Refused()
+        await self.ticks("refused")
+        self.assertEqual(self.keeper.problem, "cancelled")
+        self.reason = "locked"
+        await self.ticks("blocked")
+        self.assertEqual(self.keeper.problem, "cancelled")
+        self.reason = self.held.error = None
+        self.browser.quit()
+        await self.ticks("closed")
+        self.assertEqual(self.keeper.problem, "")
+
+    async def test_a_connection_that_keeps_failing_is_reported_after_five_minutes(self):
+        self.browser.start()
+        self.held.error = OSError("no")
+        await self.keeper.tick()
+        self.now += keep_open.UNREACHABLE_S - 1
+        await self.keeper.tick()
+        self.assertEqual(self.keeper.problem, "")
+        self.now += 1
+        await self.keeper.tick()
+        self.assertEqual(self.keeper.problem, "unreachable")
+        self.held.error = None
+        self.now += keep_open.RETRY_MAX_S
+        await self.ticks("connected")
+        self.assertEqual(self.keeper.problem, "")
+
+    async def test_remote_debugging_that_is_off_is_reported_too(self):
+        self.browser.start(endpoint=None)
+        await self.ticks("starting")
+        self.now += keep_open.UNREACHABLE_S
+        await self.ticks("starting")
+        self.assertEqual(self.keeper.problem, "unreachable")
+
+    async def test_time_spent_locked_does_not_count(self):
+        self.browser.start(endpoint=None)
+        await self.ticks("starting")
+        self.reason = "locked"
+        await self.ticks("blocked", step=keep_open.UNREACHABLE_S * 3)
+        self.reason = None
+        await self.ticks("starting")
+        self.assertEqual(self.keeper.problem, "")
 
 
 if __name__ == "__main__":

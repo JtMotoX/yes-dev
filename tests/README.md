@@ -281,6 +281,11 @@ full-screen app, Cmd-H, a second copy, and quitting. A window that is tied to on
 desktop when it opens gets left behind when macOS leaves the full-screen app, so repeat
 that check after changing `SettingsWindow.show`.
 
+`tests/test_alerts.py` covers which problems count, and after how long, with a fake
+clock. `test_dock.py` and `test_menu_icon.py` cover how the Dock and the menu bar show them.
+macOS drops the Dock's badge label for an app whose notifications are off, which only
+shows with the app's own bundle identifier, so the mark is drawn into the icon.
+
 ## Early-signal experiment (macOS)
 
 `early_focus_guard.py` and `early_focus_client.py` compare a cooperating

@@ -12,6 +12,7 @@ from AppKit import (
 from Foundation import NSObject, NSURL
 from pathlib import Path
 
+import alerts
 import platform_mac
 from settings_model import DEFAULTS, validate
 
@@ -47,6 +48,9 @@ class _YesDevSettingsActions(NSObject):
     def resume_(self, sender):
         self.controller.owner.resume()
         self.controller.refresh_status()
+
+    def fix_(self, sender):
+        self.controller.owner.on_fix()
 
     def browse_(self, sender):
         self.controller.browse()
@@ -89,6 +93,7 @@ class SettingsWindow:
         self.label(content, "Yes, Dev", 28, 619, 620, 30, size=24, bold=True)
         self.status = self.label(content, "", 29, 593, 370, 22, secondary=True)
         self.resume_button = self.button(content, "Resume", "resume:", 391, 624, 100, 30)
+        self.fix_button = self.button(content, "", "fix:", 391, 624, 100, 30)
         self.button(content, "Accessibility…", "accessibility:", 499, 624, 152, 30)
         self.permission = self.label(content, "", 419, 593, 232, 22, secondary=True)
         tabs = NSTabView.alloc().initWithFrame_(NSMakeRect(20, 70, 640, 504))
@@ -271,7 +276,15 @@ class SettingsWindow:
         self.address.setStringValue_(f"http://127.0.0.1:{self.owner.cfg['relay_port']}")
         self.relay_status.setStringValue_(self.owner.relay_status_text())
         self.status.setStringValue_(self.owner.status_line())
-        self.resume_button.setHidden_(self.owner.paused_reason is None)
+        problem = self.owner.alerts[0] if self.owner.alerts else None
+        self.status.setTextColor_(NSColor.secondaryLabelColor() if problem is None else
+                                  NSColor.systemRedColor() if problem.level == alerts.RED else
+                                  NSColor.systemOrangeColor())
+        paused = self.owner.paused_reason is not None
+        self.resume_button.setHidden_(not paused)
+        self.fix_button.setHidden_(paused or problem is None or not problem.fix)
+        if problem is not None:
+            self.fix_button.setTitle_("Open log" if problem.fix.endswith("log") else "Fix…")
         self.permission.setStringValue_("Accessibility: granted" if platform_mac.is_trusted()
                                        else "Accessibility permission required")
 

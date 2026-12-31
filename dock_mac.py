@@ -10,8 +10,9 @@ from __future__ import annotations
 import subprocess
 
 from AppKit import (
-    NSApplication, NSMenu, NSMenuItem, NSNotificationSuspensionBehaviorDeliverImmediately,
-    NSRunningApplication,
+    NSApplication, NSBezierPath, NSColor, NSCompositingOperationSourceOver, NSCriticalRequest,
+    NSImage, NSInformationalRequest, NSMakeRect, NSMenu, NSMenuItem,
+    NSNotificationSuspensionBehaviorDeliverImmediately, NSRunningApplication,
 )
 from Foundation import NSAppleEventManager, NSDistributedNotificationCenter, NSObject
 import objc
@@ -99,6 +100,53 @@ def install(tray) -> None:
     app.setMainMenu_(main_menu())
     # In the Dock at logout, macOS would open it again at login, next to Start at login.
     app.disableRelaunchOnLogin()
+
+
+def bounce(until_clicked: bool) -> int:
+    """Bounce the Dock icon, if there is one. macOS skips this while YesDev is in front.
+
+    The request's number, for stop_bouncing. It can be 0.
+    """
+    return NSApplication.sharedApplication().requestUserAttention_(
+        NSCriticalRequest if until_clicked else NSInformationalRequest)
+
+
+def stop_bouncing(request: int) -> None:
+    NSApplication.sharedApplication().cancelUserAttentionRequest_(request)
+
+
+def badged(icon, colour: tuple[int, int, int]):
+    """The app icon with an exclamation mark on a dot of this colour, top right."""
+    image = NSImage.alloc().initWithSize_((256, 256))
+    image.lockFocus()
+    icon.drawInRect_fromRect_operation_fraction_(
+        NSMakeRect(0, 0, 256, 256), NSMakeRect(0, 0, 0, 0), NSCompositingOperationSourceOver, 1.0)
+    NSColor.colorWithSRGBRed_green_blue_alpha_(*(part / 255 for part in colour), 1).set()
+    NSBezierPath.bezierPathWithOvalInRect_(NSMakeRect(148, 148, 104, 104)).fill()
+    NSColor.whiteColor().set()
+    NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(NSMakeRect(192, 194, 16, 40), 8, 8).fill()
+    NSBezierPath.bezierPathWithOvalInRect_(NSMakeRect(191, 166, 18, 18)).fill()
+    image.unlockFocus()
+    return image
+
+
+_badge = None
+
+
+def set_badge(colour: tuple[int, int, int] | None) -> None:
+    """Mark the Dock icon, or clear the mark.
+
+    Drawn into the icon: macOS drops the badge label of an app whose notifications are
+    off, although it still lets the icon bounce (checked on macOS 27.3).
+    """
+    global _badge
+    if colour == _badge:
+        return
+    app = NSApplication.sharedApplication()
+    app.setApplicationIconImage_(None)           # back to the app's own icon
+    if colour is not None:
+        app.setApplicationIconImage_(badged(app.applicationIconImage(), colour))
+    _badge = colour
 
 
 def main_menu():

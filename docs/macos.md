@@ -58,6 +58,21 @@ the menu bar, which unticks it for you. macOS has its own switch in **System Set
 Menu Bar**, and the icon needs both; YesDev cannot see or change that one. It
 stays on after you drag the icon off; **Icon missing?** opens it.
 
+### When YesDev needs you
+
+The menu bar icon turns gold or red, also when it is otherwise plain. If YesDev is in
+the Dock, its icon bounces and carries an exclamation mark in the same color until the
+problem is gone. Open Settings to see what it is, with a button where one helps.
+
+| Color | Dock icon | Meaning |
+|---|---|---|
+| Gold | Bounces once | Paused after a burst or when the time ran out; a prompt YesDev has failed to approve for 30 seconds; the browser connection cancelled, or failing for 5 minutes; settings that could not be saved |
+| Red | Bounces until you click it | Settings that could not be read; no Accessibility permission; the approval engine or Fast focus stopping three times within a minute; macOS blocking the browser's data folder |
+
+The two connection problems are only watched with **Keep the browser open and
+connected** on. While the Mac is locked the bounce waits for the unlock. With both the
+menu bar icon and the Dock icon hidden, only Settings shows a problem.
+
 On macOS 27, the permission is **System & App Protection Override** in Privacy &
 Security. It can be limited to the browsers that Yes, Dev should approve; choose
 **Always**, because **Ask First** leaves prompts waiting. The local relay also

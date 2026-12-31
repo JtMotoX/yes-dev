@@ -5,6 +5,13 @@ measured - the numbers are from this repo's own runs, not estimates.
 
 ## Unreleased
 
+### macOS: YesDev shows when it needs you
+
+The menu bar icon turns gold when YesDev is paused or needs a look, and red when it cannot
+work until you fix something. In the Dock, its icon bounces and carries an exclamation
+mark. Settings says what is wrong. Until now most of these problems were only in a log.
+With the colored icon, paused is now gold instead of red, and observing is blue.
+
 ### macOS: a sharper, larger app icon
 
 YesDev.app's icon is now a white cloud with a green check on a green tile, drawn with

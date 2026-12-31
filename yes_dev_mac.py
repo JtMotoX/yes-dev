@@ -52,6 +52,7 @@ from AppKit import (
 )
 from PIL import Image, ImageDraw, ImageOps
 
+import alerts
 import dock_mac
 import platform_mac
 import puffs                     # the icon is drawn from the same cloud renderer
@@ -88,14 +89,19 @@ ICON_SEED = 7        # one silhouette for every state: the icon must not change
                      # shape when it changes colour, only its colour
 CHECK_SCALE = 1.34   # the check is oversized on purpose; this small, a thin one
                      # turns to mush
-ICON_VERSION = 3     # bump when the drawing changes, so cached files are dropped
+ICON_VERSION = 4     # bump when the drawing changes, so cached files are dropped
 
+GOLD, RED = (232, 160, 0), (229, 57, 47)
 STATE_COLORS = {
-    "paused": (218, 54, 51),      # red
     "off": (140, 140, 140),       # grey
-    "observing": (219, 154, 4),   # amber
+    "observing": (47, 122, 229),  # blue
     "on": (46, 160, 67),          # green
+    "paused": GOLD,               # gold and red are kept for what needs the user; see alerts
+    "warning": GOLD,
+    "fatal": RED,
 }
+NEEDS_USER = ("paused", "warning", "fatal")      # also in colour on the plain icon
+ALERT_COLORS = {alerts.GOLD: GOLD, alerts.RED: RED}
 
 
 def log(message: str) -> None:
@@ -121,7 +127,8 @@ def icon_path(state: str) -> str:
 
     The icon is the app's own cloud - the very shape puffs_mac.py drops from the
     status item - turned upside down so it hangs from the menu bar the way those
-    clouds do, filled with the state colour, with a white check in front of it.
+    clouds do, filled with the state colour, with a white check in front of it - or an
+    exclamation mark when something is wrong.
     The Windows build uses a plain circle; a circle reads as a dot in a row of
     menu extras, where the silhouette is the only thing that identifies an app.
     """
@@ -147,9 +154,13 @@ def icon_path(state: str) -> str:
     d = ImageDraw.Draw(canvas)
     cx, cy = R / 2, R / 2 - 0.02 * R
     s = R * 0.0092 * CHECK_SCALE
-    d.line([(cx - 13 * s, cy + 0.5 * s), (cx - 4.5 * s, cy + 9.5 * s),
-            (cx + 13.5 * s, cy - 10 * s)],
-           fill=(255, 255, 255, 255), width=int(5.6 * s), joint="curve")
+    if state in ("warning", "fatal"):
+        d.line([(cx, cy - 12 * s), (cx, cy + 3 * s)], fill=(255, 255, 255, 255), width=int(5.6 * s))
+        d.ellipse([cx - 3.4 * s, cy + 7 * s, cx + 3.4 * s, cy + 13.8 * s], fill=(255, 255, 255, 255))
+    else:
+        d.line([(cx - 13 * s, cy + 0.5 * s), (cx - 4.5 * s, cy + 9.5 * s),
+                (cx + 13.5 * s, cy - 10 * s)],
+               fill=(255, 255, 255, 255), width=int(5.6 * s), joint="curve")
 
     # Crop to what the art actually covers. _render_cloud leaves ~15% margins so
     # its blur has room, and those margins would otherwise be paid for in icon
@@ -168,7 +179,7 @@ PLAIN_LOBES = ((28, 31.2, 20), (50, 37.4, 26), (72, 31.2, 19), (40, 44.5, 17), (
 PLAIN_BASE = (24, 12.5, 78, 32.8)
 PLAIN_LINE = 4.5     # about as thick as the lines of the icons around it
 PLAIN_MARK = 5.4     # the check and the bars
-PLAIN_VERSION = 2    # bump when the drawing changes, so cached files are dropped
+PLAIN_VERSION = 3    # bump when the drawing changes, so cached files are dropped
 
 
 def plain_icon_path(state: str) -> str:
@@ -177,7 +188,8 @@ def plain_icon_path(state: str) -> str:
     A template image: macOS uses only its transparency, and draws it black or white
     to suit the menu bar, as it does for the icons around it. Colour cannot tell the
     states apart here, so the symbol does: a check for on, nothing for off, bars for
-    paused and an eye for observing.
+    paused, an eye for observing and an exclamation mark for a problem. Only what needs
+    the user is in colour, and then the icon is no template.
     """
     ensure_data_dir()
     path = DATA_DIR / f"icon-plain-{state}-v{PLAIN_VERSION}.png"
@@ -213,11 +225,14 @@ def plain_icon_path(state: str) -> str:
         line([(x, 36 - y * 2) for x, y in lid], PLAIN_LINE * .85)
         line([(x, 36 + y * 2) for x, y in lid], PLAIN_LINE * .85)
         d.ellipse([45.6 * k, 31.6 * k, 54.4 * k, 40.4 * k], fill=strength)
+    elif state in ("warning", "fatal"):
+        line([(50.5, 23), (50.5, 38)], PLAIN_MARK * 1.15)
+        d.ellipse([46.9 * k, 44.4 * k, 54.1 * k, 51.6 * k], fill=strength)
 
     alpha = alpha.crop(alpha.getbbox())
     h_px = PLAIN_H_PT * ICON_SCALE
     alpha = alpha.resize((round(alpha.width * h_px / alpha.height), h_px), Image.LANCZOS)
-    image = Image.new("RGBA", alpha.size, (0, 0, 0, 0))
+    image = Image.new("RGBA", alpha.size, (STATE_COLORS[state] if state in NEEDS_USER else (0, 0, 0)) + (0,))
     image.putalpha(alpha)
     image.save(path)
     return str(path)
@@ -250,11 +265,13 @@ class Config(dict):
                     log(f"could not keep the unreadable config: {error!r}")
         super().__init__(normalize(saved))
 
-    def save(self) -> None:
+    def save(self) -> bool:
         try:
             save_atomic(CONFIG_PATH, self)
+            return True
         except Exception as exc:
             log(f"config save failed: {exc!r}")
+            return False
 
 
 class YesDev(rumps.App):
@@ -279,11 +296,18 @@ class YesDev(rumps.App):
         self._asking: subprocess.Popen | None = None   # burst dialog, if one is up
         self._asking_count = 0
         self._icon_shown: tuple[str, bool] | None = None
+        self.health = alerts.Health()
+        self.alerts: list[alerts.Alert] = []     # what needs the user now, the most urgent first
+        self._announced: set[str] = set()        # the alerts the Dock icon has bounced for
+        self._bouncing: int | None = None        # a bounce that lasts until the user comes
 
         # Persist migrated defaults; settings are edited in the native window.
-        self.cfg.save()
+        self.save_config()
         self._build_menu()
         self.refresh()
+
+    def save_config(self) -> None:
+        self.health.unsaved = not self.cfg.save()
 
     # ---------- engine lifetime ----------
 
@@ -293,6 +317,9 @@ class YesDev(rumps.App):
     def start_engine(self) -> None:
         if self.engine_running():
             return
+        if self.proc is not None:                # stop_watcher forgets one that was told to stop
+            self.health.stopped("engine")
+            self.proc = None
         args = [*helper_command(WATCHER),
                 "--interval-ms", str(self.cfg["poll_ms"]),
                 "--log-path", str(LOG_PATH),
@@ -321,6 +348,7 @@ class YesDev(rumps.App):
                                          stderr=subprocess.DEVNULL)
         except Exception as exc:
             log(f"engine failed to start: {exc!r}")
+            self.health.stopped("engine")
             return
         log(f"engine started pid={self.proc.pid} log_pos={self._log_pos}")
 
@@ -339,6 +367,7 @@ class YesDev(rumps.App):
     def stop_watcher(self) -> None:
         """The engine and focus guard, leaving the relay's clients connected."""
         self.stop_guard()
+        self.health.forget("engine")
         proc, self.proc = self.proc, None
         if proc is not None and proc.poll() is None:
             # No taskkill here: the engine is a plain child process with no shell
@@ -412,6 +441,9 @@ class YesDev(rumps.App):
         if time.monotonic() < self._relay_retry_at:
             return
         self._relay_retry_at = time.monotonic() + 10
+        if self.relay is not None:
+            self.health.stopped("relay")
+            self.relay = None
         args = [*helper_command(RELAY), "--profile", self.cfg["relay_profile"],
                 "--port", str(self.cfg["relay_port"]), "--exit-with-parent",
                 "--parent-pid", str(os.getpid())]
@@ -426,9 +458,11 @@ class YesDev(rumps.App):
             log(f"relay started pid={self.relay.pid}")
         except Exception as exc:
             log(f"relay failed to start: {exc!r}")
+            self.health.stopped("relay")
 
     def stop_relay(self) -> None:
         proc, self.relay = self.relay, None
+        self.health.forget("relay")
         if proc is not None:
             self._relay_retry_at = 0
         if proc is not None and proc.poll() is None:
@@ -441,21 +475,27 @@ class YesDev(rumps.App):
             except Exception as exc:
                 log(f"relay shutdown: {exc!r}")
 
+    def relay_report(self) -> dict:
+        """What the running relay last wrote about itself, or nothing."""
+        try:
+            status = json.loads(RELAY_STATUS.read_text())
+            if self.relay is not None and status.get("pid") == self.relay.pid:
+                return status
+        except (OSError, ValueError, AttributeError):
+            pass
+        return {}
+
     def relay_status_text(self) -> str:
         if not self.cfg.get("relay_enabled"):
             return "Fast focus: off"
         if not self.guard_wanted():
             return "Fast focus: paused while approval is off or observing"
-        try:
-            status = json.loads(RELAY_STATUS.read_text())
-            if self.relay is not None and status.get("pid") == self.relay.pid:
-                if status.get("last_error"):
-                    return "Fast focus: " + status["last_error"]
-                if status.get("state") == "listening" and self.relay.poll() is None:
-                    held = " · Chrome connection held" if status.get("held") else ""
-                    return f"Fast focus: ready{held} · {status.get('connections', 0)} connected"
-        except (OSError, ValueError):
-            pass
+        status = self.relay_report()
+        if status.get("last_error"):
+            return "Fast focus: " + status["last_error"]
+        if status.get("state") == "listening" and self.relay.poll() is None:
+            held = " · Chrome connection held" if status.get("held") else ""
+            return f"Fast focus: ready{held} · {status.get('connections', 0)} connected"
         return "Fast focus: starting — check the relay log if this persists"
 
     # ---------- background loop ----------
@@ -470,6 +510,7 @@ class YesDev(rumps.App):
         try:
             if self.cfg.unreadable:
                 self.cfg.unreadable = False
+                self.health.settings_lost = True
                 self.notify(f"Settings could not be read, so {APP_NAME} is off. "
                             "Check Settings, then turn it on there.")
             self._poll_burst_dialog()
@@ -494,6 +535,7 @@ class YesDev(rumps.App):
             self.follow_menu_bar()
             self._read_log()
             self.refresh()
+            self.announce_alerts()
         except Exception:
             import traceback
             log(f"tick error: {traceback.format_exc()}")
@@ -516,6 +558,7 @@ class YesDev(rumps.App):
         except OSError:
             return
 
+        self.health.read_log(chunk.splitlines())
         hits = sum(1 for line in chunk.splitlines() if "[ACTION]" in line)
         if not hits:
             return
@@ -619,6 +662,45 @@ class YesDev(rumps.App):
         self.stop_engine()
         self.refresh()
 
+    # ---------- what needs the user ----------
+
+    def update_alerts(self) -> None:
+        """Work out what needs the user now. refresh shows it, announce_alerts calls for it."""
+        self.alerts = self.health.alerts(
+            paused=bool(self.paused_reason), enabled=self.cfg["enabled"], trusted=is_trusted(),
+            relay_problem=self.relay_report().get("problem", ""))
+
+    def announce_alerts(self) -> None:
+        """Mark the Dock icon while something needs the user, and bounce it once per problem.
+
+        For a red one it bounces until the user comes. A bounce on a locked Mac would be
+        missed, so that waits for the unlock.
+        """
+        dock_mac.set_badge(ALERT_COLORS[self.alerts[0].level] if self.alerts else None)
+        now = {alert.key: alert for alert in self.alerts}
+        self._announced &= now.keys()            # one that comes back is a new problem
+        if self._bouncing is not None and not any(alert.level == alerts.RED for alert in self.alerts):
+            dock_mac.stop_bouncing(self._bouncing)
+            self._bouncing = None
+        new = now.keys() - self._announced
+        if not new or platform_mac.is_locked():
+            return
+        for key in new:
+            log(f"needs attention ({now[key].level}): {now[key].text}")
+        self._announced |= new
+        red = any(now[key].level == alerts.RED for key in new)
+        request = dock_mac.bounce(until_clicked=red)
+        if red:
+            self._bouncing = request
+
+    def on_fix(self) -> None:
+        """The button next to the problem in Settings."""
+        fix = self.alerts[0].fix if self.alerts else ""
+        if fix == "folder":
+            platform_mac.open_folder_settings()
+        elif fix:
+            self.on_open(DATA_DIR / "relay.log" if fix == "relay-log" else LOG_PATH)(None)
+
     # ---------- status ----------
 
     def state(self) -> str:
@@ -630,12 +712,22 @@ class YesDev(rumps.App):
             return "observing"
         return "on"
 
+    def icon_state(self) -> str:
+        """The state to draw. A problem is drawn over any state, and a pause has its own icon."""
+        if self.alerts and self.alerts[0].level == alerts.RED:
+            return "fatal"
+        if self.alerts and not self.paused_reason:
+            return "warning"
+        return self.state()
+
     def state_text(self) -> str:
         if self.paused_reason:
             return f"paused ({self.paused_reason})"
         return self.state()
 
     def status_line(self) -> str:
+        if self.alerts and self.alerts[0] != alerts.PAUSED:
+            return self.alerts[0].text
         bits = [f"Status: {self.state_text()}"]
         if self.resume_at:
             left = max(0, int((self.resume_at - datetime.now()).total_seconds()))
@@ -678,15 +770,15 @@ class YesDev(rumps.App):
 
     def _show_icon(self, state: str) -> None:
         """Draw the icon for this state, if it or the colour setting has changed."""
-        color = self.cfg["color_icon"]
-        if (state, color) == self._icon_shown:
-            return
+        color = self.cfg["color_icon"] or state in NEEDS_USER
         path = self._menu_icon(state)
+        if (path, color) == self._icon_shown:
+            return
         if bool(self.template) == color:
             self.template = not color
         self.icon = path
         self._size_icon(path)
-        self._icon_shown = (state, color)
+        self._icon_shown = (path, color)
 
     def _size_icon(self, path: str) -> None:
         """Give the status image its real aspect ratio.
@@ -712,7 +804,8 @@ class YesDev(rumps.App):
 
     def refresh(self) -> None:
         try:
-            self._show_icon(self.state())
+            self.update_alerts()
+            self._show_icon(self.icon_state())
 
             self.mi_status.title = self.status_line()
             self.mi_count.title = f"Approved: {self.approvals}"
@@ -786,7 +879,7 @@ class YesDev(rumps.App):
             return
         shown = self.cfg["keep_in_menu_bar"] = bool(item.isVisible())
         log(f"menu bar icon {'shown' if shown else 'removed'} outside Settings")
-        self.cfg.save()
+        self.save_config()
         if self._settings is not None:
             self._settings.load({"keep_in_menu_bar"})
 
@@ -801,6 +894,7 @@ class YesDev(rumps.App):
         """Commit validated values before reconciling the running helpers."""
         old = dict(self.cfg)
         save_atomic(CONFIG_PATH, values)  # errors stay visible in Settings
+        self.health.unsaved = self.health.settings_lost = False
         self.cfg.clear()
         self.cfg.update(values)
         if old["enabled"] != values["enabled"]:
@@ -840,7 +934,7 @@ class YesDev(rumps.App):
         self.disarm_at = None
         self.allow_until = None
         self.recent.clear()
-        self.cfg.save()
+        self.save_config()
         if self.cfg["enabled"]:
             self.start_engine()
         else:

@@ -126,6 +126,18 @@ def accessibility_settings_url() -> str:
     return "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
 
 
+def open_folder_settings() -> None:
+    """Where macOS 27 allows reading another app's data folder."""
+    import subprocess
+    subprocess.run(["open", "x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders"],
+                   check=False)
+
+
+def is_locked() -> bool:
+    from Quartz import CGSessionCopyCurrentDictionary
+    return bool((CGSessionCopyCurrentDictionary() or {}).get("CGSSessionScreenIsLocked"))
+
+
 def open_menu_bar_settings() -> None:
     """Where macOS 26 and later allow each app's menu bar icon.
 

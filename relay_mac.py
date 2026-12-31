@@ -319,6 +319,17 @@ class Status:
             LOGGER.exception("Cannot write relay status")
 
 
+def folder_blocked(profile):
+    """Whether macOS denies reading the browser's data folder. A closed browser is no denial."""
+    try:
+        read_endpoint(profile)
+    except PermissionError:
+        return True
+    except (OSError, ValueError):
+        pass
+    return False
+
+
 async def run(args):
     status = Status(args.status_path)
     focus = MacFocus(args.profile, args.log_path.with_name("relay-focus.log"))
@@ -337,6 +348,7 @@ async def run(args):
     # The supervisor's pid when it passed one; see watcher_mac.Engine.
     parent = args.parent_pid or os.getppid()
     primer = priming = None
+    reported = None
     try:
         await relay.start()
         LOGGER.info("Listening at %s", relay.address)
@@ -364,6 +376,10 @@ async def run(args):
             # approved; run it beside the loop so the parent check carries on.
             if primer is not None and (priming is None or priming.done()):
                 priming = asyncio.create_task(primer.tick())
+            problem = "folder" if folder_blocked(args.profile) else getattr(primer, "problem", "")
+            if problem != reported:
+                reported = problem
+                status(problem=problem)
             try:
                 await asyncio.wait_for(stopping.wait(), 1)
             except asyncio.TimeoutError:

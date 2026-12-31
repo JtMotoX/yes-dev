@@ -8,6 +8,8 @@ from unittest.mock import Mock, patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from AppKit import NSApplicationActivationPolicyAccessory as BACKGROUND
 from AppKit import NSApplicationActivationPolicyRegular as IN_DOCK
+from AppKit import NSBitmapImageRep
+import alerts
 import dock_mac
 import settings_mac
 from settings_model import DEFAULTS, normalize
@@ -20,6 +22,8 @@ def bare_tray(**cfg):
     app._settings = None
     app.paused_reason = app.resume_at = app.disarm_at = app.allow_until = None
     app.recent = []
+    app.health, app.alerts = tray.alerts.Health(), []
+    app._announced, app._bouncing = set(), None
     app.refresh = Mock()
     return app
 
@@ -193,7 +197,7 @@ class MenuBarIconTests(unittest.TestCase):
 
     def test_the_icon_is_followed_while_running(self):
         app = self.with_icon(False, keep=True)
-        for name in ("_poll_burst_dialog", "engine_running", "sync_guard", "sync_dock", "_read_log"):
+        for name in ("_poll_burst_dialog", "engine_running", "sync_guard", "sync_dock", "_read_log", "announce_alerts"):
             setattr(app, name, Mock())
         app.cfg.unreadable = False
         with patch.object(tray, "log"):
@@ -201,9 +205,84 @@ class MenuBarIconTests(unittest.TestCase):
         self.assertIs(app.cfg["keep_in_menu_bar"], False)
 
 
+class DockAlertTests(unittest.TestCase):
+    """One bounce per problem, and a badge for as long as there is one."""
+
+    def setUp(self):
+        self.app = bare_tray()
+        self.locked = False
+        for name, value in (("bounce", Mock(return_value=0)), ("stop_bouncing", Mock()), ("set_badge", Mock())):
+            patcher = patch.object(dock_mac, name, value)
+            setattr(self, name, patcher.start())
+            self.addCleanup(patcher.stop)
+        for patcher in (patch.object(tray, "log"),
+                        patch.object(tray.platform_mac, "is_locked", side_effect=lambda: self.locked)):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def show(self, *found):
+        self.app.alerts = list(found)
+        self.app.announce_alerts()
+        self.app.announce_alerts()
+
+    def test_gold_bounces_once_and_red_until_clicked(self):
+        self.show(alerts.PAUSED)
+        self.bounce.assert_called_once_with(until_clicked=False)
+        self.show(alerts.FOLDER, alerts.PAUSED)
+        self.assertEqual([call.kwargs["until_clicked"] for call in self.bounce.call_args_list], [False, True])
+        self.stop_bouncing.assert_not_called()
+
+    def test_a_red_bounce_ends_with_its_problem(self):
+        self.show(alerts.ENGINE)
+        self.show(alerts.PAUSED)
+        self.stop_bouncing.assert_called_once_with(0)
+
+    def test_a_problem_that_comes_back_bounces_again(self):
+        for found in ([alerts.PAUSED], [], [alerts.PAUSED]):
+            self.show(*found)
+        self.assertEqual(self.bounce.call_count, 2)
+
+    def test_the_badge_stays_until_nothing_is_wrong(self):
+        for found, badge in (([alerts.PAUSED], tray.GOLD), ([alerts.FOLDER, alerts.PAUSED], tray.RED), ([], None)):
+            self.show(*found)
+            self.set_badge.assert_called_with(badge)
+
+    def test_a_locked_mac_bounces_after_the_unlock(self):
+        self.locked = True
+        self.show(alerts.PAUSED)
+        self.bounce.assert_not_called()
+        self.set_badge.assert_called_with(tray.GOLD)
+        self.locked = False
+        self.show(alerts.PAUSED)
+        self.bounce.assert_called_once_with(until_clicked=False)
+
+
+class DockBadgeTests(unittest.TestCase):
+    def test_the_mark_is_drawn_once_and_the_own_icon_comes_back(self):
+        app = dock_mac.NSApplication.sharedApplication()
+        self.addCleanup(app.setApplicationIconImage_, None)
+        self.addCleanup(setattr, dock_mac, "_badge", None)
+        with patch.object(dock_mac, "badged", wraps=dock_mac.badged) as drawn:
+            for colour in (tray.GOLD, tray.GOLD, tray.RED, None, None):
+                dock_mac.set_badge(colour)
+        self.assertEqual([call.args[1] for call in drawn.call_args_list], [tray.GOLD, tray.RED])
+
+    def test_the_dot_is_gold_or_red(self):
+        icon = dock_mac.NSApplication.sharedApplication().applicationIconImage()
+        green = {}                               # tells the two apart; the display shifts exact values
+        for colour in (tray.GOLD, tray.RED):
+            bitmap = NSBitmapImageRep.imageRepWithData_(dock_mac.badged(icon, colour).TIFFRepresentation())
+            at = bitmap.pixelsWide() / 256
+            pixel = bitmap.colorAtX_y_(int(165 * at), int(56 * at))      # left in the dot; y counts from the top
+            self.assertGreater(pixel.redComponent(), .75)
+            green[colour] = pixel.greenComponent()
+        self.assertGreater(green[tray.GOLD], .5)
+        self.assertLess(green[tray.RED], .4)
+
+
 class SettingsWindowTests(unittest.TestCase):
     def setUp(self):
-        self.owner = Mock(cfg={**DEFAULTS, "relay_profile": "/private/tmp"}, paused_reason=None)
+        self.owner = Mock(cfg={**DEFAULTS, "relay_profile": "/private/tmp"}, paused_reason=None, alerts=[])
         self.owner.status_line.return_value = "Status: on"
         self.owner.relay_status_text.return_value = ""
         self.owner.apply_settings.side_effect = lambda values, _login: setattr(self.owner, "cfg", values)
@@ -383,6 +462,33 @@ class SettingsWindowTests(unittest.TestCase):
         self.assertEqual(self.settings.status.stringValue(), "Status: paused (timer expired)")
         self.settings.actions.resume_(None)
         self.owner.resume.assert_called_once_with()
+
+
+    def test_a_problem_shows_in_its_colour_with_a_button_where_one_helps(self):
+        for alert, colour, title in ((alerts.FOLDER, "systemRedColor", "Fix…"),
+                                     (alerts.ENGINE, "systemRedColor", "Open log"),
+                                     (alerts.PROMPT, "systemOrangeColor", None)):
+            with self.subTest(alert.key):
+                self.owner.alerts = [alert]
+                self.settings.refresh_status()
+                self.assertEqual(self.settings.status.textColor(), getattr(settings_mac.NSColor, colour)())
+                self.assertEqual(self.settings.fix_button.isHidden(), title is None)
+                if title:
+                    self.assertEqual(self.settings.fix_button.title(), title)
+        self.settings.actions.fix_(None)
+        self.owner.on_fix.assert_called_once_with()
+        self.owner.alerts = []
+        self.settings.refresh_status()
+        self.assertTrue(self.settings.fix_button.isHidden())
+        self.assertEqual(self.settings.status.textColor(), settings_mac.NSColor.secondaryLabelColor())
+
+    def test_every_problem_fits_on_its_line(self):
+        for alert in vars(alerts).values():
+            if isinstance(alert, alerts.Alert):
+                with self.subTest(alert.key):
+                    self.settings.status.setStringValue_(alert.text)
+                    needed = self.settings.status.cell().cellSize().width
+                    self.assertLessEqual(needed, self.settings.status.frame().size.width)
 
 
 class ResumeTests(unittest.TestCase):

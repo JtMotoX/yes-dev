@@ -19,7 +19,9 @@ class TraySettingsTests(unittest.TestCase):
         self.app.paused_reason = self.app.resume_at = self.app.allow_until = None
         self.app.disarm_at = self.app._settings = None
         self.app.recent = []
+        self.app.health, self.app.alerts = tray.alerts.Health(), []
         self.app.refresh = Mock()
+        self.app.announce_alerts = Mock()
         self.folder = tempfile.TemporaryDirectory()
         self.addCleanup(self.folder.cleanup)
         self.path = Path(self.folder.name) / "config.json"
@@ -267,6 +269,38 @@ class TraySettingsTests(unittest.TestCase):
         with patch.object(self.app, "stop_relay") as stopped, patch.object(self.app, "sync_guard"):
             self.app.apply_settings({**self.app.cfg, "relay_keep_open": True}, False)
         stopped.assert_called_once()
+
+
+    def test_an_engine_that_keeps_dying_needs_the_user_and_one_told_to_stop_does_not(self):
+        died = Mock(pid=1)
+        died.poll.return_value = 1
+        with patch.object(tray.subprocess, "Popen", return_value=died), patch.object(self.app, "sync_guard"):
+            for _ in range(3):
+                self.app.start_engine()
+            self.assertFalse(self.app.health.keeps_stopping("engine"))    # started three times, died twice
+            self.app.start_engine()
+            self.assertTrue(self.app.health.keeps_stopping("engine"))
+            for _ in range(5):
+                self.app.stop_watcher()
+                self.app.start_engine()
+            self.assertFalse(self.app.health.keeps_stopping("engine"))
+
+    def test_a_relay_that_keeps_dying_needs_the_user(self):
+        died = Mock(pid=1)
+        died.poll.return_value = 1
+        with patch.object(tray.subprocess, "Popen", return_value=died):
+            for _ in range(4):
+                self.app._relay_retry_at = 0
+                self.app.start_relay()
+        self.assertTrue(self.app.health.keeps_stopping("relay"))
+
+    def test_settings_that_cannot_be_saved_need_the_user_until_they_are(self):
+        self.app.cfg = tray.Config()
+        with patch.object(tray, "save_atomic", side_effect=OSError("Disk full")):
+            self.app.save_config()
+        self.assertTrue(self.app.health.unsaved)
+        self.app.save_config()
+        self.assertFalse(self.app.health.unsaved)
 
 
 if __name__ == "__main__":

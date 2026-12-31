@@ -7,6 +7,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from AppKit import NSApplication, NSApplicationActivationPolicyRegular
 from Foundation import NSDate, NSRunLoop
+import alerts
 from settings_mac import SettingsWindow
 from settings_model import DEFAULTS, normalize, save_atomic
 
@@ -17,6 +18,7 @@ def main():
     args = p.parse_args()
     class Preview:
         paused_reason = "stopped after burst"
+        alerts = [alerts.PAUSED]
         cfg = normalize(json.loads(args.output.read_text())) if args.output.exists() else {
             **DEFAULTS, "enabled": False, "relay_profile": "/tmp"}
         def apply_settings(self, values, login):
@@ -27,7 +29,7 @@ def main():
         def status_line(self):
             return "Status: paused (stopped after burst)" if self.paused_reason else "Status: on"
         def resume(self):
-            self.paused_reason = None
+            self.paused_reason, self.alerts = None, []
         def sync_dock(self):
             pass
         def on_grant_accessibility(self, _):

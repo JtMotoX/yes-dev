@@ -10,7 +10,10 @@ from PIL import Image
 import yes_dev_mac as tray
 from settings_model import DEFAULTS
 
-STATES = ("on", "off", "paused", "observing")
+import alerts
+
+CALM = ("on", "off", "observing")
+STATES = CALM + tray.NEEDS_USER
 
 
 class MenuIconTests(unittest.TestCase):
@@ -26,7 +29,7 @@ class MenuIconTests(unittest.TestCase):
         self.app._template = True
 
     def test_the_plain_icon_is_only_transparency(self):
-        for state in STATES:
+        for state in CALM:
             image = Image.open(tray.plain_icon_path(state))
             self.assertEqual(image.height, tray.PLAIN_H_PT * tray.ICON_SCALE)
             red, green, blue, alpha = image.split()
@@ -36,6 +39,25 @@ class MenuIconTests(unittest.TestCase):
     def test_every_state_looks_different_without_colour(self):
         self.assertEqual(len({Path(tray.plain_icon_path(s)).read_bytes() for s in STATES}), len(STATES))
         self.assertEqual(len({Image.open(tray.plain_icon_path(s)).size for s in STATES}), 1)
+
+    def test_what_needs_the_user_is_gold_or_red_also_on_the_plain_icon(self):
+        for state, colour in (("paused", tray.GOLD), ("warning", tray.GOLD), ("fatal", tray.RED)):
+            with self.subTest(state):
+                self.app._show_icon("on")
+                self.app._show_icon(state)
+                self.assertFalse(self.app._icon_nsimage.isTemplate())
+                red, green, blue, _ = Image.open(tray.plain_icon_path(state)).split()
+                self.assertEqual([c.getextrema() for c in (red, green, blue)], [(v, v) for v in colour])
+        self.app._show_icon("on")
+        self.assertTrue(self.app._icon_nsimage.isTemplate())
+
+    def test_the_most_urgent_problem_decides_the_icon(self):
+        self.app.paused_reason = None
+        for found, paused, expected in (([], None, "on"), ([alerts.PROMPT], None, "warning"),
+                                        ([alerts.ENGINE, alerts.PROMPT], None, "fatal"),
+                                        ([alerts.PAUSED], "burst guard", "paused")):
+            self.app.alerts, self.app.paused_reason = found, paused
+            self.assertEqual(self.app.icon_state(), expected)
 
     def test_plain_is_the_default_and_follows_the_menu_bar(self):
         self.app._show_icon("on")
