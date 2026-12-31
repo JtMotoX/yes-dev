@@ -5,6 +5,12 @@ measured - the numbers are from this repo's own runs, not estimates.
 
 ## Unreleased
 
+### macOS: a sharper, larger app icon
+
+YesDev.app's icon is now a white cloud with a green check on a green tile, drawn with
+sharp edges at every size. The old one enlarged the blurred cloud of the animation on a
+dark tile, which looked soft and small in the Dock.
+
 ### macOS: Settings apply right away
 
 Settings no longer has Save and Cancel: each change takes effect as you make it, and typed

@@ -29,26 +29,50 @@ def git(*args):
     return run("git", "-C", ROOT, *args, capture_output=True).stdout.strip()
 
 
+# The menu bar's cloud, in units of a cloud 100 wide: lobes (centre x, centre y, radius)
+# and base. Drawn with sharp edges; puffs' soft ones look blurry at this size.
+CLOUD_LOBES = ((28, 31.4, 20), (50, 37.4, 26), (72, 30.4, 19), (40, 44.5, 17), (62, 42.1, 15))
+CLOUD_BASE = (28, 11.4, 72, 35.4)
+CLOUD_CENTRE = (49.5, 37.4)
+CHECK = ((34, 37), (45, 48), (67, 25))
+GREEN_TOP, GREEN_BOTTOM, GREEN_CHECK = "#5ACB6C", "#1C8037", "#1F8C3B"
+
+
+def draw_icon(size: int, margin: float = 100 / 1024):
+    """A green tile with a white cloud and a green check. The margin is Apple's; macOS
+    puts a gray tile behind an icon that does not fill this shape."""
+    from PIL import Image, ImageDraw
+    side = size * max(4, 1024 // size)               # drawn large, then scaled down once
+    edge, tile = margin * side, side * (1 - 2 * margin)
+    k = tile * .86 / 83                              # the cloud is 83 units wide
+    width = 9.5 if size <= 64 else 7.5               # a thin check disappears in lists
+
+    def at(x, y):
+        return side / 2 + (x - CLOUD_CENTRE[0]) * k, side / 2 + (y - CLOUD_CENTRE[1]) * k
+
+    def dot(draw, x, y, r, fill):
+        x, y = at(x, y)
+        draw.ellipse((x - r * k, y - r * k, x + r * k, y + r * k), fill=fill)
+
+    shape = Image.new("L", (side, side), 0)
+    ImageDraw.Draw(shape).rounded_rectangle((edge, edge, edge + tile - 1, edge + tile - 1), tile * 185 / 824, fill=255)
+    icon = Image.composite(Image.new("RGB", shape.size, GREEN_BOTTOM), Image.new("RGB", shape.size, GREEN_TOP),
+                           Image.linear_gradient("L").resize(shape.size))
+    draw = ImageDraw.Draw(icon)
+    draw.rectangle((*at(*CLOUD_BASE[:2]), *at(*CLOUD_BASE[2:])), fill="white")
+    for lobe in CLOUD_LOBES:
+        dot(draw, *lobe, "white")
+    draw.line([at(*p) for p in CHECK], fill=GREEN_CHECK, width=round(width * k))
+    for point in CHECK:                              # round ends and corner
+        dot(draw, *point, width / 2, GREEN_CHECK)
+    icon.putalpha(shape)
+    return icon.resize((size, size), Image.LANCZOS)
+
+
 def make_icon(folder: Path) -> Path:
-    """The logo's tile: a green cloud with a check, hanging as in the menu bar."""
-    sys.path.insert(0, str(ROOT))
-    import random
-    from PIL import Image, ImageDraw, ImageOps
-    import puffs
-    size, tile, margin = 1024, 824, 100              # Apple's icon grid
-    icon = Image.new("RGBA", (size, size), (0, 0, 0, 0))
-    ImageDraw.Draw(icon).rounded_rectangle((margin, margin, margin + tile, margin + tile), 185, fill="#14161C")
-    random.seed(7)
-    mask = ImageOps.flip(puffs._render_cloud(700, premultiply=False).split()[3])
-    lit, dark = Image.new("RGBA", mask.size, "#56C868"), Image.new("RGBA", mask.size, "#1C7A30")
-    cloud = Image.composite(dark, lit, Image.linear_gradient("L").resize(mask.size))
-    cloud.putalpha(mask)
-    icon.alpha_composite(cloud, ((size - mask.width) // 2, (size - mask.height) // 2))
-    cx, cy, s = size / 2, size / 2 - 12, 8.2
-    ImageDraw.Draw(icon).line([(cx - 13 * s, cy + .5 * s), (cx - 4.5 * s, cy + 9.5 * s), (cx + 13.5 * s, cy - 10 * s)],
-                              fill="white", width=int(5.2 * s), joint="curve")
+    """Every size an .icns holds, each drawn for itself."""
     path = folder / "YesDev.icns"
-    icon.save(path)
+    draw_icon(1024).save(path, append_images=[draw_icon(size) for size in (32, 64, 128, 256, 512)])
     return path
 
 
