@@ -42,6 +42,11 @@ that certificate, so an update keeps its permissions. With `--sign -` there is n
 certificate, and every build has to be allowed again. The app uses the same settings
 and logs as the source version, and takes over **Start at login** from it.
 
+Settings has no Save button: a click applies at once, and typed text applies when you
+press Return or Tab, click another control, switch apps, or close the window. Esc undoes
+what you are typing. A value that is not allowed is explained in red and changes nothing.
+**Restore Default Settings** resets both tabs, after asking.
+
 Open YesDev from Applications, Spotlight or the Dock to get Settings, also while it is
 already running. That works with the menu bar icon hidden, and with YesDev kept in the
 Dock through **Options > Keep in Dock**. It has a running dot and a place in Cmd-Tab only
@@ -93,7 +98,7 @@ also switch Spaces. See [focus test limits](../tests/README.md).
 ### Fast focus through the local relay (macOS, experimental)
 
 In **Settings… > Focus & connection**, choose **Fast focus via local relay**,
-select Chrome's data folder, and Save. The data folder contains `Local State`
+and select Chrome's data folder. The data folder contains `Local State`
 and `DevToolsActivePort` (normally `~/Library/Application Support/Google/Chrome`),
 rather than its `Default` or `Profile 1` subfolder. Enable Remote Debugging in
 Chrome at `chrome://inspect/#remote-debugging`.
@@ -102,7 +107,7 @@ For Brave, choose `~/Library/Application Support/BraveSoftware/Brave-Browser`,
 enable Remote Debugging at `brave://inspect/#remote-debugging`, and select **Also
 approve Brave requests**. The relay serves one browser at a time.
 
-Use the saved connection address shown in Settings, normally
+Use the connection address shown in Settings, normally
 `http://127.0.0.1:9333`, for the client's browser URL. For example, Playwright's
 Python API connects with:
 

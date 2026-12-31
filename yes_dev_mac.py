@@ -334,6 +334,10 @@ class YesDev(rumps.App):
 
     def stop_engine(self) -> None:
         self.stop_relay()
+        self.stop_watcher()
+
+    def stop_watcher(self) -> None:
+        """The engine and focus guard, leaving the relay's clients connected."""
         self.stop_guard()
         proc, self.proc = self.proc, None
         if proc is not None and proc.poll() is None:
@@ -784,7 +788,7 @@ class YesDev(rumps.App):
         log(f"menu bar icon {'shown' if shown else 'removed'} outside Settings")
         self.cfg.save()
         if self._settings is not None:
-            self._settings.menu_bar_changed(shown)
+            self._settings.load({"keep_in_menu_bar"})
 
     def resume(self) -> None:
         """Approve again after a pause. A time limit starts over, as when turned on."""
@@ -811,7 +815,7 @@ class YesDev(rumps.App):
         if not values["enabled"] or self.paused_reason:
             self.stop_engine()
         elif restart or not self.engine_running():
-            self.stop_engine()
+            self.stop_watcher()      # none of these settings is the relay's
             self.start_engine()
         if any(old.get(key) != values.get(key) for key in
                ("relay_enabled", "relay_port", "relay_profile", "relay_hold", "relay_keep_open")):
@@ -841,6 +845,8 @@ class YesDev(rumps.App):
             self.start_engine()
         else:
             self.stop_engine()
+        if self._settings is not None:
+            self._settings.load({"enabled"})
         self.refresh()
 
     def on_grant_accessibility(self, _item) -> None:
@@ -874,6 +880,8 @@ class YesDev(rumps.App):
         rumps.quit_application()
 
     def shutdown(self) -> None:
+        if self._settings is not None and self._settings.is_open:
+            self._settings.commit()  # a number typed just before Cmd-Q
         self.stop_engine()           # stops the guard too
         if self._asking is not None:
             try:

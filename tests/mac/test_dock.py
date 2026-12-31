@@ -140,7 +140,7 @@ class MenuBarIconTests(unittest.TestCase):
         self.assertIs(DEFAULTS["keep_in_menu_bar"], True)
         self.assertIs(normalize({"enabled": True})["keep_in_menu_bar"], True)
 
-    def test_saving_shows_or_hides_it_and_leaves_the_helpers_alone(self):
+    def test_changing_it_shows_or_hides_it_and_leaves_the_helpers_alone(self):
         for shown in (False, True):
             app = bare_tray(keep_in_menu_bar=not shown)
             app._nsapp = Mock()
@@ -179,7 +179,7 @@ class MenuBarIconTests(unittest.TestCase):
                 app.follow_menu_bar()
                 self.assertIs(app.cfg["keep_in_menu_bar"], visible)
                 app.cfg.save.assert_called_once_with()
-                app._settings.menu_bar_changed.assert_called_once_with(visible)
+                app._settings.load.assert_called_once_with({"keep_in_menu_bar"})
                 self.icon.setVisible_.assert_not_called()
 
     def test_at_launch_a_removal_counts_and_a_hidden_icon_stays_hidden(self):
@@ -203,16 +203,18 @@ class MenuBarIconTests(unittest.TestCase):
 
 class SettingsWindowTests(unittest.TestCase):
     def setUp(self):
-        self.owner = Mock(cfg={**DEFAULTS, "relay_profile": "/tmp"}, paused_reason=None)
+        self.owner = Mock(cfg={**DEFAULTS, "relay_profile": "/private/tmp"}, paused_reason=None)
         self.owner.status_line.return_value = "Status: on"
         self.owner.relay_status_text.return_value = ""
+        self.owner.apply_settings.side_effect = lambda values, _login: setattr(self.owner, "cfg", values)
         for patcher in (patch.object(settings_mac, "NSApplication"),
                         patch.object(settings_mac.platform_mac, "autostart_enabled", return_value=False)):
             patcher.start()
             self.addCleanup(patcher.stop)
         self.settings = settings_mac.SettingsWindow(self.owner)
         # A stand-in that closes as NSWindow does, so nothing appears on screen.
-        self.settings.window = Mock()
+        self.real, self.settings.window = self.settings.window, Mock()
+        self.settings.window.makeFirstResponder_.side_effect = self.real.makeFirstResponder_
         self.settings.window.close.side_effect = lambda: self.settings.actions.windowWillClose_(None)
         self.settings.show()
 
@@ -220,27 +222,141 @@ class SettingsWindowTests(unittest.TestCase):
         self.assertTrue(self.settings.is_open)
         self.owner.sync_dock.assert_called_once_with()
 
-    def test_save_and_cancel_both_leave_the_dock(self):
-        for close in (self.settings.save, lambda: self.settings.actions.cancel_(None)):
-            self.settings.show()
-            self.owner.sync_dock.reset_mock()
-            close()
-            self.assertFalse(self.settings.is_open)
-            self.owner.sync_dock.assert_called_once_with()
+    def click(self, key, state=None, index=None):
+        """What a click does: the control changes, then sends its action."""
+        field = self.settings.fields[key]
+        field.setState_(state) if index is None else field.selectItemAtIndex_(index)
+        self.assertEqual(field.action(), "changed:")
+        self.settings.actions.changed_(field)
 
-    def test_a_rejected_value_keeps_the_window_open(self):
-        self.settings.fields["poll_ms"].setStringValue_("5")
-        self.settings.save()
+    def type(self, key, text):
+        self.assertTrue(self.real.makeFirstResponder_(self.settings.fields[key]))
+        self.settings.fields[key].currentEditor().insertText_(text)
+
+    def test_closing_leaves_the_dock(self):
+        self.owner.sync_dock.reset_mock()
+        self.settings.window.close()
+        self.assertFalse(self.settings.is_open)
+        self.owner.sync_dock.assert_called_once_with()
+
+    def test_every_control_applies_its_own_change_at_once(self):
+        values = {"notify_style": "none", "burst_action": "stop"}
+        for key in self.settings.fields:
+            if key in ("poll_ms", "arm_minutes", "burst_limit", "relay_port", "relay_profile",
+                       "relay_keep_open", "focus_mode", "start_at_login"):
+                continue
+            with self.subTest(key=key):
+                before = dict(self.owner.cfg)
+                expected = values.get(key, not before[key])
+                if key in values:
+                    self.click(key, index=self.settings.choices[key].index(expected))
+                else:
+                    self.click(key, int(expected))
+                self.assertEqual(self.owner.cfg, {**before, key: expected})
         self.assertTrue(self.settings.is_open)
-        self.settings.window.close.assert_not_called()
 
-    def test_removing_the_menu_bar_icon_unticks_its_box_and_keeps_other_edits(self):
+    def test_focus_and_login_choices_apply_at_once(self):
+        self.click("focus_mode", index=2)
+        self.assertTrue(self.owner.cfg["quiet_focus"] and self.owner.cfg["relay_enabled"])
+        self.assertTrue(self.settings.fields["relay_port"].isEnabled())
+        self.click("focus_mode", index=0)
+        self.assertFalse(self.owner.cfg["quiet_focus"] or self.owner.cfg["relay_enabled"])
+        self.assertFalse(self.settings.fields["relay_port"].isEnabled())
+        self.click("start_at_login", 1)
+        self.assertIs(self.owner.apply_settings.call_args.args[1], True)
+
+    def test_no_longer_holding_the_connection_unticks_keeping_the_browser_open(self):
+        self.owner.cfg.update(quiet_focus=True, relay_enabled=True, relay_hold=True, relay_keep_open=True)
+        self.settings.load(self.settings.fields)
+        self.click("relay_hold", 0)
+        self.assertFalse(self.owner.cfg["relay_keep_open"])
+        self.assertFalse(self.settings.fields["relay_keep_open"].state())
+        self.assertFalse(self.settings.fields["relay_keep_open"].isEnabled())
+
+    def test_typing_applies_when_it_is_finished(self):
+        for finish in (lambda: self.real.makeFirstResponder_(self.settings.fields["burst_limit"]),    # Tab
+                       lambda: self.settings.actions.windowDidResignKey_(None),
+                       lambda: self.click("diagnostics", 1),
+                       self.settings.window.close):
+            self.settings.show()
+            self.owner.cfg["poll_ms"] = 250
+            self.settings.load(self.settings.fields)
+            self.owner.apply_settings.reset_mock()
+            self.type("poll_ms", "777")
+            self.owner.apply_settings.assert_not_called()
+            finish()
+            self.assertEqual(self.owner.cfg["poll_ms"], 777)
+
+    def test_leaving_a_field_unchanged_applies_nothing(self):
+        self.type("poll_ms", "250")
+        self.settings.commit()
+        self.owner.apply_settings.assert_not_called()
+
+    def test_esc_undoes_typing_and_then_closes(self):
+        editor = self.settings.actions.control_textView_doCommandBySelector_
+        field = self.settings.fields["poll_ms"]
+        self.type("poll_ms", "777")
+        self.assertTrue(editor(field, None, "cancelOperation:"))
+        self.assertEqual(field.stringValue(), "250")
+        self.settings.window.performClose_.assert_not_called()
+        self.assertTrue(editor(field, None, "cancelOperation:"))
+        self.settings.window.performClose_.assert_called_once_with(None)
+        self.assertFalse(editor(field, None, "insertNewline:"))
+        self.owner.apply_settings.assert_not_called()
+
+    def test_a_rejected_number_stays_for_correction_and_holds_nothing_else_back(self):
+        self.type("poll_ms", "5")
+        self.settings.commit()
+        self.assertIn("Check interval", self.settings.error.stringValue())
+        self.click("color_icon", 1)
+        self.assertEqual((self.owner.cfg["color_icon"], self.owner.cfg["poll_ms"]), (True, 250))
+        self.assertEqual(self.settings.fields["poll_ms"].stringValue(), "5")
+        self.assertIn("Check interval", self.settings.error.stringValue())
+        self.type("poll_ms", "500")
+        self.settings.commit()
+        self.assertEqual(self.owner.cfg["poll_ms"], 500)
+        self.assertEqual(self.settings.error.stringValue(), "")
+
+    def test_choosing_a_folder_completes_fast_focus(self):
+        self.owner.cfg["relay_profile"] = "/no/such/folder"
+        self.settings.load(self.settings.fields)
+        self.click("focus_mode", index=2)
+        self.assertFalse(self.owner.cfg["relay_enabled"])
+        self.assertIn("folder does not exist", self.settings.error.stringValue())
+        self.assertTrue(self.settings.browse_button.isEnabled())
+        self.settings.fields["relay_profile"].setStringValue_("/tmp")
+        self.settings.text_ended("relay_profile")
+        self.assertTrue(self.owner.cfg["relay_enabled"])
+        self.assertEqual(self.settings.error.stringValue(), "")
+
+    def test_a_change_that_fails_shows_why_and_what_is_in_effect(self):
+        self.owner.apply_settings.side_effect = OSError("Disk full")
+        self.click("color_icon", 1)
+        self.assertEqual(self.settings.error.stringValue(), "Disk full")
+        self.assertFalse(self.settings.fields["color_icon"].state())
+
+    def test_a_change_made_elsewhere_shows_and_leaves_typing_alone(self):
         self.settings.fields["poll_ms"].setStringValue_("777")
-        self.settings.menu_bar_changed(False)
+        self.owner.cfg["keep_in_menu_bar"] = False
+        self.settings.load({"keep_in_menu_bar"})
         self.assertFalse(self.settings.fields["keep_in_menu_bar"].state())
         self.assertEqual(self.settings.fields["poll_ms"].stringValue(), "777")
-        self.settings.save()
-        self.assertIs(self.owner.apply_settings.call_args.args[0]["keep_in_menu_bar"], False)
+
+    def test_restoring_defaults_asks_first(self):
+        self.owner.cfg.update(enabled=False, include_brave=True, poll_ms=500, color_icon=True, from_a_newer_version=1)
+        self.settings.load(self.settings.fields)
+        self.type("poll_ms", "5")
+        with patch.object(settings_mac, "NSAlert") as alerts:
+            alert = alerts.alloc().init()
+            self.settings.actions.restore_(None)
+            answered = alert.beginSheetModalForWindow_completionHandler_.call_args.args[1]
+            answered(settings_mac.NSAlertFirstButtonReturn + 1)
+            self.owner.apply_settings.assert_not_called()
+            answered(settings_mac.NSAlertFirstButtonReturn)
+        self.assertEqual(self.owner.cfg, {**DEFAULTS, "from_a_newer_version": 1})
+        self.assertIs(self.owner.apply_settings.call_args.args[1], False)
+        self.assertEqual(self.settings.fields["poll_ms"].stringValue(), "250")
+        self.assertEqual(self.settings.error.stringValue(), "")
 
     def test_icon_missing_opens_the_menu_bar_page(self):
         with patch("subprocess.run") as run:
@@ -249,12 +365,12 @@ class SettingsWindowTests(unittest.TestCase):
         self.assertEqual(command[0], "open")
         self.assertIn("ControlCenter-Settings", command[1])
 
-    def test_opening_again_keeps_unsaved_edits_until_it_is_closed(self):
-        self.settings.fields["poll_ms"].setStringValue_("777")
+    def test_opening_again_keeps_typing_until_it_is_closed(self):
+        self.settings.fields["poll_ms"].setStringValue_("5")
         self.settings.window.isVisible.return_value = False      # hidden with Cmd-H
         self.settings.show()
-        self.assertEqual(self.settings.fields["poll_ms"].stringValue(), "777")
-        self.settings.actions.cancel_(None)
+        self.assertEqual(self.settings.fields["poll_ms"].stringValue(), "5")
+        self.settings.window.close()
         self.settings.show()
         self.assertEqual(self.settings.fields["poll_ms"].stringValue(), "250")
 

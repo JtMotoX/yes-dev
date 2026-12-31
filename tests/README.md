@@ -255,9 +255,10 @@ python3 tests/mac/verify_tray_lifecycle.py \
 For manual app testing, `YESDEV_DATA_DIR=/path/to/isolated-data` isolates macOS
 config, locks and logs, including those of child helpers. It does not redirect
 the system login item or Accessibility permissions. `python3 yes_dev_mac.py
---settings` opens the settings window at launch. Native UI checks on 2026-10-01
-verified invalid interval/port feedback, Save, reload and Cancel, using isolated
-storage; the existing user configuration remained byte-for-byte unchanged.
+--settings` opens the settings window at launch. Native UI checks on 2026-10-01,
+when Settings still had Save and Cancel, verified invalid interval/port feedback, Save,
+reload and Cancel, using isolated storage; the existing user configuration remained
+byte-for-byte unchanged.
 
 `tests/mac/measure_quiet_focus.py` measures the focus guard behind Quiet focus
 against `tests/mac/focus_flasher.py`, a stand-in app that steals focus with the

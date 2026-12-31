@@ -17,7 +17,7 @@ class TraySettingsTests(unittest.TestCase):
         self.app.proc = self.app.guard = self.app.relay = None
         self.app._relay_retry_at = 0
         self.app.paused_reason = self.app.resume_at = self.app.allow_until = None
-        self.app.disarm_at = None
+        self.app.disarm_at = self.app._settings = None
         self.app.recent = []
         self.app.refresh = Mock()
         self.folder = tempfile.TemporaryDirectory()
@@ -187,6 +187,44 @@ class TraySettingsTests(unittest.TestCase):
         with patch.object(self.app, "start_engine") as start, patch.object(self.app, "sync_guard"):
             self.app.apply_settings({**self.app.cfg, "include_brave": True}, False)
         start.assert_called_once_with()
+
+    def test_restarting_the_engine_keeps_the_relay_and_its_clients(self):
+        for key, value in (("poll_ms", 500), ("diagnostics", True), ("include_edge", True), ("include_brave", True)):
+            with self.subTest(key=key):
+                self.app.cfg.update(quiet_focus=True, relay_enabled=True)
+                engine, relay = Mock(), Mock()
+                engine.poll.return_value = relay.poll.return_value = None
+                self.app.proc, self.app.relay = engine, relay
+                started = Mock(pid=1)
+                started.poll.return_value = None
+                with patch.object(tray.subprocess, "Popen", return_value=started) as launch:
+                    self.app.apply_settings({**self.app.cfg, key: value}, False)
+                engine.terminate.assert_called_once_with()
+                relay.terminate.assert_not_called()
+                self.assertEqual(launch.call_count, 1)
+
+    def test_observing_still_stops_the_relay(self):
+        self.app.cfg.update(quiet_focus=True, relay_enabled=True)
+        relay, running = Mock(), Mock(pid=1)
+        relay.poll.return_value = running.poll.return_value = None
+        self.app.proc, self.app.relay = running, relay
+        with patch.object(tray.subprocess, "Popen", return_value=running):
+            self.app.apply_settings({**self.app.cfg, "observe_only": True}, False)
+        relay.terminate.assert_called_once_with()
+
+    def test_switching_from_the_menu_shows_in_settings(self):
+        self.armed()
+        self.app._settings = Mock()
+        with patch.object(self.app, "stop_engine"):
+            self.app.on_toggle_enabled(None)
+        self.app._settings.load.assert_called_once_with({"enabled"})
+
+    def test_quitting_applies_what_was_being_typed(self):
+        order = Mock()
+        self.app._settings, self.app._asking, self.app._puffs = order.settings, None, None
+        with patch.object(self.app, "stop_engine", order.stop):
+            self.app.shutdown()
+        self.assertEqual([call[0] for call in order.mock_calls], ["settings.commit", "stop"])
 
     def test_every_helper_is_told_the_trays_own_pid(self):
         self.app.cfg.update(relay_enabled=True, quiet_focus=True)

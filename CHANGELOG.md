@@ -5,6 +5,13 @@ measured - the numbers are from this repo's own runs, not estimates.
 
 ## Unreleased
 
+### macOS: Settings apply right away
+
+Settings no longer has Save and Cancel: each change takes effect as you make it, and typed
+text when you finish it. **Restore Default Settings** resets everything after asking.
+Changing the check interval, logging or the browsers to approve no longer disconnects the
+local relay's clients.
+
 ### macOS: removing the menu bar icon unticks its setting
 
 Cmd-dragging YesDev's icon off the menu bar now unticks **Keep 'Yes, Dev' in the menubar
