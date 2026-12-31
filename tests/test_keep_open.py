@@ -209,13 +209,43 @@ class KeeperTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.browser.opens, 1)
         self.assertTrue(self.browser.is_hidden)
 
-    async def test_a_window_that_does_not_appear_is_not_asked_for_every_second(self):
+    def on_another_desktop(self, hidden):
+        """Full screen on a desktop that is not showing: no windows, and open() changes nothing."""
         self.browser.start()
-        self.browser.windows = lambda: 0
+        self.browser.is_hidden, self.browser.window_count = hidden, 0
+        async def open():
+            self.browser.opens += 1
+        self.browser.open = open
+
+    async def test_a_browser_on_another_desktop_is_connected_after_one_request_for_a_window(self):
+        for hidden in (True, False):
+            with self.subTest(hidden=hidden):
+                self.setUp()
+                self.on_another_desktop(hidden)
+                await self.ticks("opening-window")
+                self.now += keep_open.WINDOW_WAIT_S - 2
+                await self.ticks("opening-window", "connected", "held")
+                self.assertEqual((self.browser.opens, self.held.asked), (1, 1))
+                self.assertEqual(self.browser.is_hidden, hidden)     # as you left it
+
+    async def test_going_to_the_browsers_desktop_meanwhile_does_not_hide_it(self):
+        self.on_another_desktop(hidden=False)
         await self.ticks("opening-window", "opening-window")
-        self.now += keep_open.WINDOW_AGAIN_S
+        self.browser.window_count, self.browser.is_front, self.idle = 1, True, 0.1
+        await self.ticks("input", "input")
+        self.idle = PRIME_IDLE_S
+        await self.ticks("connected", "held")
+        self.assertEqual(self.browser.hides, 0)
+
+    async def test_a_failure_without_a_window_asks_for_one_again_before_the_retry(self):
+        self.on_another_desktop(hidden=False)
+        self.held.error = TimeoutError()
         await self.ticks("opening-window")
-        self.assertEqual((self.browser.opens, self.held.asked), (2, 0))
+        self.now += keep_open.WINDOW_WAIT_S
+        await self.ticks("failed", "waiting")
+        self.now += keep_open.RETRY_FIRST_S
+        await self.ticks("opening-window", "opening-window")
+        self.assertEqual((self.browser.opens, self.held.asked), (2, 1))
 
     async def test_a_tab_opened_by_an_agent_does_not_leave_the_browser_on_screen(self):
         await self.connected()

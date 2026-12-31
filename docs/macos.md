@@ -128,6 +128,9 @@ This is an experimental shortcut based on request timing, not proof that a
 particular activation belongs to a consent sheet. Input after arming cancels the
 restore; recent input permits the connection without returning focus.
 
+When the browser is full screen on another desktop, macOS has to go there to show the
+prompt. Fast focus then returns you after the approval, about two seconds later.
+
 On its own, fast focus still creates one consent prompt per client connection.
 Tick **Keep one Chrome connection open** in the same tab to stop that: the
 relay keeps the first approved connection open and shares it among clients, also

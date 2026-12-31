@@ -8,7 +8,6 @@ from unittest.mock import Mock, patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from AppKit import NSApplicationActivationPolicyAccessory as BACKGROUND
 from AppKit import NSApplicationActivationPolicyRegular as IN_DOCK
-from Foundation import NSDate
 import dock_mac
 import settings_mac
 from settings_model import DEFAULTS, normalize
@@ -31,13 +30,9 @@ class LaunchTests(unittest.TestCase):
         event.eventID.return_value = dock_mac._code(event_id)
         event.paramDescriptorForKeyword_.return_value = (
             Mock(enumCodeValue=Mock(return_value=dock_mac._code(mark))) if mark else None)
-        finder = Mock()
-        finder.launchDate.return_value = (
-            None if finder_age is None else NSDate.dateWithTimeIntervalSinceNow_(-finder_age))
         with patch.object(dock_mac, "NSAppleEventManager") as events, \
-             patch.object(dock_mac, "NSRunningApplication") as apps:
+             patch.object(dock_mac, "running_s", return_value=finder_age):
             events.sharedAppleEventManager().currentAppleEvent.return_value = event
-            apps.runningApplicationsWithBundleIdentifier_.return_value = [finder]
             return dock_mac.launched_at_login(start_at_login)
 
     def test_macos_says_it_was_login(self):
@@ -50,6 +45,17 @@ class LaunchTests(unittest.TestCase):
     def test_a_later_start_is_the_user(self):
         self.assertFalse(self.launched_at_login(True, finder_age=3600))
         self.assertFalse(self.launched_at_login(True, finder_age=None))
+
+    def test_how_long_finder_has_run_is_read_from_the_real_one(self):
+        self.assertGreater(dock_mac.running_s("com.apple.finder"), 0)
+        self.assertIsNone(dock_mac.running_s("com.example.not-running"))
+
+    def test_every_form_of_running_time_is_understood(self):
+        for text, seconds in (("00:07", 7), ("02:05", 125), ("01:00:00", 3600), ("01-01:36:17", 92177), ("", None)):
+            with self.subTest(text), patch.object(dock_mac, "NSRunningApplication") as apps, \
+                 patch.object(dock_mac.subprocess, "run", return_value=Mock(stdout=f"   {text}\n")):
+                apps.runningApplicationsWithBundleIdentifier_.return_value = [Mock()]
+                self.assertEqual(dock_mac.running_s("com.apple.finder"), seconds)
 
     def test_only_a_start_by_the_user_shows_settings(self):
         for in_app, at_login, shown in ((True, False, True), (True, True, False), (False, False, False)):

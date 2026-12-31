@@ -13,6 +13,14 @@ Its Dock icon is there only while Settings is open, unless you tick **Keep
 on by default, hides the menu bar icon when unticked. Settings also shows the status,
 with a **Resume** button after a pause.
 
+### macOS: reconnect to a browser on another desktop
+
+macOS reports no windows for a browser that is full screen on another desktop, so
+**Keep the browser open and connected** waited until you went there, then hid it. It
+now connects within seconds and leaves the browser as it was. With **Fast focus**, the
+prompt could also stay unanswered on that desktop: the return to your app now waits for
+the approval in that case, and works for Finder too.
+
 ### macOS: a menu bar icon without color
 
 The icon is now an outlined cloud that turns black or white with the menu bar, and a

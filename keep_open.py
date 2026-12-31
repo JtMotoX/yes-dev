@@ -12,7 +12,7 @@ from cdp_relay import LOGGER, PRIME_IDLE_S
 START_AFTER_S = 5.0      # after Yes, Dev starts, let macOS reopen the browser itself first
 REOPEN_AFTER_S = 30.0    # after the browser quits; an update or a restart is back sooner
 OPEN_AGAIN_S = 60.0      # between attempts to open a browser that does not appear
-WINDOW_AGAIN_S = 10.0    # between requests for a window in a running browser that has none
+WINDOW_WAIT_S = 5.0      # for a running browser that shows no window to open one
 HIDE_AFTER_S = 20.0      # hide a browser we opened even if it never offers an endpoint
 RETRY_FIRST_S = 30.0     # after a failed connection, doubling up to ...
 RETRY_MAX_S = 600.0
@@ -32,7 +32,9 @@ class ConnectionKeeper:
     not repeated until the browser restarts.
 
     The browser is hidden, never closed, after we opened it or when it was hidden
-    before it asked: it needs a window to accept a connection. A hidden browser
+    before it asked: it needs a window to accept a connection. macOS reports no
+    windows for one that is full screen on another desktop, so if asking for a
+    window brings none, there is one we cannot see, and we connect. A hidden browser
     that an agent's new tab brings back is hidden again, unless you are in it.
 
     @param held - The relay's held connection.
@@ -53,7 +55,7 @@ class ConnectionKeeper:
         self.clock = clock
         self.pid = None
         self.gone_since = clock() - REOPEN_AFTER_S + START_AFTER_S
-        self.open_again_at = self.window_again_at = 0.0
+        self.open_again_at = 0.0
         self.opened_at = None        # we opened it, and have not hidden it yet
         self.was_hidden = False
         self.said = None
@@ -64,6 +66,7 @@ class ConnectionKeeper:
         self.refused = False
         self.failures = 0
         self.retry_at = 0.0
+        self.window_asked_at = None  # a window was asked for, since the last attempt to connect
 
     async def tick(self):
         """One look. Returns what it decided, for the log and the tests."""
@@ -109,11 +112,15 @@ class ConnectionKeeper:
             return "waiting"
         if self.idle_seconds() < PRIME_IDLE_S:
             return "input"
+        asked = self.window_asked_at
         if self.browser.windows() == 0:
-            if now >= self.window_again_at:
-                self.window_again_at = now + WINDOW_AGAIN_S
-                await self.show_browser(now)
-            return "opening-window"
+            if asked is None:
+                self.window_asked_at = now
+                await self.browser.open()
+            if asked is None or now - asked < WINDOW_WAIT_S:
+                return "opening-window"
+        elif asked is not None and self.idle_seconds() >= now - asked:
+            self.opened_at = now     # it opened for us; with input since, you went to it
         return await self.connect()
 
     async def reopen(self, now):
@@ -122,15 +129,12 @@ class ConnectionKeeper:
         if self.idle_seconds() < PRIME_IDLE_S:
             return "input"
         self.open_again_at = now + OPEN_AGAIN_S
-        await self.show_browser(now)
+        self.opened_at = now         # it comes forward
+        await self.browser.open()
         return "opening"
 
-    async def show_browser(self, now):
-        """Open the browser, or a window in it. It comes forward either way."""
-        self.opened_at = now
-        await self.browser.open()
-
     async def connect(self):
+        self.window_asked_at = None
         if self.browser.hidden():
             self.opened_at = self.clock()        # the prompt shows it; hide it again
         try:

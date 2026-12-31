@@ -7,11 +7,13 @@ that does get started asks the first one to show Settings, then exits.
 """
 from __future__ import annotations
 
+import subprocess
+
 from AppKit import (
     NSApplication, NSMenu, NSMenuItem, NSNotificationSuspensionBehaviorDeliverImmediately,
     NSRunningApplication,
 )
-from Foundation import NSAppleEventManager, NSDate, NSDistributedNotificationCenter, NSObject
+from Foundation import NSAppleEventManager, NSDistributedNotificationCenter, NSObject
 import objc
 import rumps.rumps
 
@@ -23,6 +25,23 @@ LOGIN_WINDOW_S = 180      # YesDev has taken up to a minute and a half to start 
 
 def _code(text: str) -> int:
     return int.from_bytes(text.encode("ascii"), "big")
+
+
+def running_s(bundle: str) -> float | None:
+    """How long an app has been running. launchDate() is None for Finder and its like."""
+    apps = NSRunningApplication.runningApplicationsWithBundleIdentifier_(bundle)
+    if not apps:
+        return None
+    try:
+        text = subprocess.run(["/bin/ps", "-o", "etime=", "-p", str(apps[0].processIdentifier())],
+                              capture_output=True, text=True, timeout=2).stdout.strip()
+        days, _, clock = text.rpartition("-")              # [[days-]hours:]minutes:seconds
+        seconds = 0
+        for part in clock.split(":"):
+            seconds = seconds * 60 + int(part)
+        return int(days or 0) * 86400 + seconds
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
 
 
 def launched_at_login(start_at_login: bool) -> bool:
@@ -39,9 +58,8 @@ def launched_at_login(start_at_login: bool) -> bool:
             return True
     if not start_at_login:
         return False
-    finder = NSRunningApplication.runningApplicationsWithBundleIdentifier_("com.apple.finder")
-    began = finder[0].launchDate() if finder else None
-    return began is not None and NSDate.date().timeIntervalSinceDate_(began) < LOGIN_WINDOW_S
+    since_login = running_s("com.apple.finder")
+    return since_login is not None and since_login < LOGIN_WINDOW_S
 
 
 def request_settings() -> None:

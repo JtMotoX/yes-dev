@@ -24,6 +24,7 @@ sys.path.insert(0, str(ROOT))
 from focus_protocol import AppIdentity, ArmGate
 import focus_guard_mac as normal
 from AppKit import NSRunningApplication, NSWorkspace
+from ApplicationServices import AXUIElementSetMessagingTimeout
 from CoreFoundation import (
     CFFileDescriptorCreate, CFFileDescriptorCreateRunLoopSource, CFFileDescriptorEnableCallBacks,
     CFFileDescriptorInvalidate, CFRunLoopAddSource, CFRunLoopGetCurrent, kCFFileDescriptorReadCallBack,
@@ -38,9 +39,11 @@ IDLE_SLICE_S = 1.0      # the loop also wakes for sockets, signals and notificat
 
 
 def identity(app):
-    if app is None or app.isTerminated() or app.launchDate() is None:
+    if app is None or app.isTerminated():
         return None
-    return AppIdentity(int(app.processIdentifier()), float(app.launchDate().timeIntervalSince1970()))
+    # Finder has no launch date; its pid alone has to do.
+    launched = app.launchDate()
+    return AppIdentity(int(app.processIdentifier()), launched.timeIntervalSince1970() if launched else 0.0)
 
 
 def live_identity(pid):
@@ -202,6 +205,7 @@ class EarlyGuard(normal.Guard):
         super().__init__(opts)
         self.gate = ArmGate(browser, ttl=opts.ttl)
         self.previous = None
+        self.later = None        # a request to restore after its approval, not before
         self.current_identity = identity(NSWorkspace.sharedWorkspace().frontmostApplication())
         self.bridge = _EarlyFocusBridge.alloc().init()
         self.bridge.guard = self
@@ -263,6 +267,8 @@ class EarlyGuard(normal.Guard):
         op, request_id = message.get("op"), message["request_id"]
         if op in ("DONE", "CANCEL"):
             result = self.gate.finish(request_id)
+            if self.later is not None and self.later.request_id == request_id:
+                result = self.restore_later()
         elif op == "ARM":
             front = NSWorkspace.sharedWorkspace().frontmostApplication()
             previous = identity(front)
@@ -278,12 +284,43 @@ class EarlyGuard(normal.Guard):
                 if result == "armed":
                     self.previous = self._describe(front)
                     self.current_identity = previous
+                    if self.on_another_desktop():
+                        self.later = self.gate.pending
+                        self.gate.clear()
+                        result = "browser-on-another-desktop"
         else:
             result = "unknown-operation"
         self.log(f"CONTROL {op} request={request_id} result={result}")
         return {"request_id": request_id, "status": result}
 
+    def on_another_desktop(self):
+        """Whether macOS reports no windows for the browser. No answer is not a yes.
+
+        It then has to switch desktops to show the prompt. Going back at once cancels
+        that, and leaves a prompt that Accessibility cannot see and nobody approves.
+        """
+        app = normal.AXUIElementCreateApplication(self.gate.browser.pid)
+        AXUIElementSetMessagingTimeout(app, 0.5)
+        windows = normal.wm._attr(app, "AXWindows")
+        return windows is not None and len(windows) == 0
+
+    def restore_later(self):
+        """The prompt has been answered: go back, unless the user has done something since."""
+        pending, self.later = self.later, None
+        now = time.monotonic()
+        front = NSWorkspace.sharedWorkspace().frontmostApplication()
+        if idle_age() <= now - pending.armed_at:
+            return "input-after-arm"
+        if identity(front) != pending.browser:
+            return "browser-not-in-front"
+        if live_identity(pending.previous.pid) != pending.previous:
+            return "previous-app-gone"
+        how = self._restore(self.previous)
+        self.log(f"LATE_RESTORE request={pending.request_id} previous_pid={pending.previous.pid} via={how}", "ACTION")
+        return "restored"
+
     def disconnected(self):
+        self.later = None
         if self.gate.pending is not None:
             self.log(f"CANCEL request={self.gate.pending.request_id} control disconnected")
         self.gate.clear()

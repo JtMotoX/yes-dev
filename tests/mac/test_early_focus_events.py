@@ -239,5 +239,94 @@ class PendingTimerTests(unittest.TestCase):
         timer.invalidate.assert_called_once_with()
 
 
+class IdentityTests(unittest.TestCase):
+    def test_finder_counts_as_an_app_to_go_back_to(self):
+        from AppKit import NSRunningApplication
+        finder = NSRunningApplication.runningApplicationsWithBundleIdentifier_("com.apple.finder")[0]
+        self.assertEqual(early.identity(finder), AppIdentity(finder.processIdentifier(), 0.0))
+
+    def test_an_app_that_has_quit_does_not(self):
+        self.assertIsNone(early.identity(None))
+        self.assertIsNone(early.identity(Mock(isTerminated=lambda: True)))
+
+
+class AnotherDesktopTests(unittest.TestCase):
+    """A browser that is full screen elsewhere: return after the approval, not before it."""
+
+    BROWSER, EDITOR = AppIdentity(101, 1.0), AppIdentity(202, 2.0)
+
+    def setUp(self):
+        self.guard = guard = object.__new__(early.EarlyGuard)
+        guard.gate = ArmGate(self.BROWSER)
+        guard.previous = guard.later = None
+        guard.bundles = {"test.browser"}
+        guard.log = Mock()
+        guard._describe = Mock(return_value={"pid": 202})
+        guard._restore = Mock(return_value="activate")
+        self.now, self.idle, self.windows = 10.0, 60.0, []
+        self.front = SimpleNamespace(identity=self.EDITOR, bundleIdentifier=lambda: "test.editor",
+                                     activationPolicy=lambda: early.normal.NSApplicationActivationPolicyRegular)
+        self.alive = {202: self.EDITOR, 101: self.BROWSER}
+        workspace = Mock()
+        workspace.sharedWorkspace().frontmostApplication.side_effect = lambda: self.front
+        for patcher in (patch.object(early, "NSWorkspace", workspace),
+                        patch.object(early, "identity", side_effect=lambda app: app and app.identity),
+                        patch.object(early, "live_identity", side_effect=lambda pid: self.alive.get(pid)),
+                        patch.object(early, "idle_age", side_effect=lambda: self.idle),
+                        patch.object(early.time, "monotonic", side_effect=lambda: self.now),
+                        patch.object(early, "AXUIElementSetMessagingTimeout"),
+                        patch.object(early.normal.wm, "_attr", side_effect=lambda *_: self.windows)):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def send(self, op):
+        return self.guard.command({"op": op, "request_id": "r"})["status"]
+
+    def approved(self, seconds=2.0):
+        """The browser came forward to ask, and the prompt was answered."""
+        self.front = SimpleNamespace(identity=self.BROWSER, bundleIdentifier=lambda: "test.browser")
+        self.now += seconds
+        self.idle += seconds
+
+    def test_it_goes_back_once_the_prompt_has_been_answered(self):
+        self.assertEqual(self.send("ARM"), "browser-on-another-desktop")
+        self.assertIsNone(self.guard.gate.pending)       # nothing to restore on activation
+        self.approved()
+        self.guard._restore.assert_not_called()
+        self.assertEqual(self.send("DONE"), "restored")
+        self.guard._restore.assert_called_once_with({"pid": 202})
+        self.assertEqual(self.send("DONE"), "unknown-request")
+
+    def test_windows_in_reach_or_no_answer_keep_the_instant_return(self):
+        for self.windows in ([object()], None):
+            self.assertEqual(self.send("ARM"), "armed")
+            self.assertEqual(self.send("DONE"), "finished")
+        self.guard._restore.assert_not_called()
+
+    def test_it_leaves_you_alone_after_input(self):
+        self.send("ARM")
+        self.approved()
+        self.idle = 1.0
+        self.assertEqual(self.send("DONE"), "input-after-arm")
+        self.guard._restore.assert_not_called()
+
+    def test_it_does_nothing_if_the_browser_is_not_in_front_or_the_app_has_gone(self):
+        self.send("ARM")
+        self.now += 2
+        self.idle += 2
+        self.assertEqual(self.send("DONE"), "browser-not-in-front")
+        self.send("ARM")
+        self.approved()
+        del self.alive[202]
+        self.assertEqual(self.send("DONE"), "previous-app-gone")
+        self.guard._restore.assert_not_called()
+
+    def test_a_client_that_leaves_cancels_it(self):
+        self.send("ARM")
+        self.guard.disconnected()
+        self.approved()
+        self.assertEqual(self.send("DONE"), "unknown-request")
+        self.guard._restore.assert_not_called()
+
 if __name__ == "__main__":
     unittest.main()

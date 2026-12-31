@@ -267,7 +267,8 @@ class MacFocus:
             return reply["status"]
         try:
             status = await command("ARM")
-            if status not in {"armed", "recent-input", "previous-app-is-browser", "no-previous-app"}:
+            if status not in {"armed", "recent-input", "previous-app-is-browser", "no-previous-app",
+                              "browser-on-another-desktop"}:
                 raise RuntimeError("Focus guard refused request: " + status)
             # Recent input skips restoration, never blocks legitimate CDP use.
             LOGGER.info("Connection focus: %s", status)
