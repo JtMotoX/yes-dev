@@ -5,6 +5,14 @@ measured - the numbers are from this repo's own runs, not estimates.
 
 ## Unreleased
 
+### macOS: open Settings from the Dock or Applications
+
+Opening YesDev while it runs now shows Settings, so the menu bar icon can be hidden.
+Its Dock icon is there only while Settings is open, unless you tick **Keep
+'Yes, Dev' in the dock when running**. **Keep 'Yes, Dev' in the menubar when running**,
+on by default, hides the menu bar icon when unticked. Settings also shows the status,
+with a **Resume** button after a pause.
+
 ### macOS: a menu bar icon without color
 
 The icon is now an outlined cloud that turns black or white with the menu bar, and a

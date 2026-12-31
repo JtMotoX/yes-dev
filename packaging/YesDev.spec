@@ -19,7 +19,7 @@ app = BUNDLE(
         "CFBundleDisplayName": "YesDev",
         "CFBundleVersion": os.environ["YESDEV_BUILD"],
         "YesDevCommit": os.environ["YESDEV_COMMIT"],
-        "LSUIElement": True,                     # menu bar only, no Dock icon
+        "LSUIElement": True,                     # in the Dock only when sync_dock says so
         "LSMinimumSystemVersion": "13.0",        # SMAppService
         "NSHighResolutionCapable": True,
     })

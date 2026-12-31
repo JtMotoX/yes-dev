@@ -16,6 +16,7 @@ def main():
     p.add_argument("--output", type=Path, required=True)
     args = p.parse_args()
     class Preview:
+        paused_reason = "stopped after burst"
         cfg = normalize(json.loads(args.output.read_text())) if args.output.exists() else {
             **DEFAULTS, "enabled": False, "relay_profile": "/tmp"}
         def apply_settings(self, values, login):
@@ -23,6 +24,12 @@ def main():
             self.cfg = dict(values)
         def relay_status_text(self):
             return "Preview — no approval engine or relay is running"
+        def status_line(self):
+            return "Status: paused (stopped after burst)" if self.paused_reason else "Status: on"
+        def resume(self):
+            self.paused_reason = None
+        def sync_dock(self):
+            pass
         def on_grant_accessibility(self, _):
             pass  # Preview never changes system permissions.
     application = NSApplication.sharedApplication()

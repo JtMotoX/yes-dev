@@ -46,9 +46,12 @@ try:
 except ImportError:
     sys.exit("Yes, Dev needs rumps for the status bar:\n    pip3 install rumps")
 
-from AppKit import NSApplication, NSApplicationActivationPolicyAccessory
+from AppKit import (
+    NSApplication, NSApplicationActivationPolicyAccessory, NSApplicationActivationPolicyRegular,
+)
 from PIL import Image, ImageDraw, ImageOps
 
+import dock_mac
 import platform_mac
 import puffs                     # the icon is drawn from the same cloud renderer
 from platform_mac import (
@@ -463,7 +466,7 @@ class YesDev(rumps.App):
             if self.cfg.unreadable:
                 self.cfg.unreadable = False
                 self.notify(f"Settings could not be read, so {APP_NAME} is off. "
-                            "Check Settings, then turn it on from the menu.")
+                            "Check Settings, then turn it on there.")
             self._poll_burst_dialog()
 
             # A burst pause is a speed bump, not a stop: re-arm on its own so a
@@ -482,6 +485,7 @@ class YesDev(rumps.App):
                 elif not self.engine_running():
                     self.start_engine()      # first run, or engine died - restart it
             self.sync_guard()        # start it, or restart it if it died
+            self.sync_dock()
             self._read_log()
             self.refresh()
         except Exception:
@@ -576,7 +580,7 @@ class YesDev(rumps.App):
         else:
             log("  user stopped the app (or let the timer run out)")
             self._pause("stopped after burst")   # no auto-resume: deliberate
-            self.notify(f"{APP_NAME} stopped. Turn it back on from the menu when ready.")
+            self.notify(f"{APP_NAME} stopped. Resume it in Settings when ready.")
         self.refresh()
 
     def announce(self, hits: int) -> None:
@@ -624,6 +628,16 @@ class YesDev(rumps.App):
         if self.paused_reason:
             return f"paused ({self.paused_reason})"
         return self.state()
+
+    def status_line(self) -> str:
+        bits = [f"Status: {self.state_text()}"]
+        if self.resume_at:
+            left = max(0, int((self.resume_at - datetime.now()).total_seconds()))
+            bits.append(f"back in {left}s")
+        elif self.disarm_at and not self.paused_reason:
+            left = int((self.disarm_at - datetime.now()).total_seconds() // 60) + 1
+            bits.append(f"{left} min left")
+        return "  -  ".join(bits)
 
     def notify(self, message: str) -> None:
         """A user-visible notification, when the platform allows one.
@@ -694,14 +708,7 @@ class YesDev(rumps.App):
         try:
             self._show_icon(self.state())
 
-            bits = [f"Status: {self.state_text()}"]
-            if self.resume_at:
-                left = max(0, int((self.resume_at - datetime.now()).total_seconds()))
-                bits.append(f"back in {left}s")
-            elif self.disarm_at and not self.paused_reason:
-                left = int((self.disarm_at - datetime.now()).total_seconds() // 60) + 1
-                bits.append(f"{left} min left")
-            self.mi_status.title = "  -  ".join(bits)
+            self.mi_status.title = self.status_line()
             self.mi_count.title = f"Approved: {self.approvals}"
 
             trusted = is_trusted()
@@ -723,6 +730,39 @@ class YesDev(rumps.App):
             from settings_mac import SettingsWindow
             self._settings = SettingsWindow(self)
         self._settings.show()
+
+    def on_launched(self) -> None:
+        """The app has started. Opened by the user it shows Settings; at login it stays quiet."""
+        if platform_mac.in_app() and not dock_mac.launched_at_login(platform_mac.autostart_enabled()):
+            self.on_settings()
+
+    def sync_dock(self) -> None:
+        """In the Dock and Cmd-Tab while Settings is open, or always if asked to be.
+
+        Also called every second: macOS 27 has been reported to refuse going back.
+        """
+        wanted = (NSApplicationActivationPolicyRegular
+                  if self.cfg["keep_in_dock"] or (self._settings is not None and self._settings.is_open)
+                  else NSApplicationActivationPolicyAccessory)
+        app = NSApplication.sharedApplication()
+        if app.activationPolicy() != wanted:
+            app.setActivationPolicy_(wanted)
+
+    def sync_menu_bar(self) -> None:
+        """Show or hide the icon. macOS remembers this between launches, so set both.
+
+        Not every second like the Dock: the user can also hide it in System Settings.
+        """
+        item = getattr(getattr(self, "_nsapp", None), "nsstatusitem", None)
+        if item is not None:
+            item.setVisible_(self.cfg["keep_in_menu_bar"])
+
+    def resume(self) -> None:
+        """Approve again after a pause. A time limit starts over, as when turned on."""
+        self.paused_reason = self.resume_at = self.disarm_at = self.allow_until = None
+        self.recent.clear()
+        self.start_engine()
+        self.refresh()
 
     def apply_settings(self, values, start_at_login) -> None:
         """Commit validated values before reconciling the running helpers."""
@@ -749,6 +789,7 @@ class YesDev(rumps.App):
             self.stop_relay()
             self._relay_retry_at = 0
         self.sync_guard()
+        self.sync_menu_bar()
         self.refresh()
         if start_at_login != platform_mac.autostart_enabled():
             try:
@@ -828,13 +869,14 @@ def main() -> int:
         return 0
     # One tray instance; a second would fight the first over the engine.
     if not platform_mac.acquire_single_instance("tray"):
-        log("another instance is already running - exiting")
+        log("another instance is already running - it shows Settings instead")
+        dock_mac.request_settings()
         return 0
 
     # A bare `python3 yes_dev_mac.py` run has no Info.plist to set
     # LSUIElement, so AppKit defaults to a regular app - Dock icon, Cmd-Tab
-    # entry, the lot. Accessory matches what a proper .app bundle would
-    # declare: menu-bar item only, no Dock presence.
+    # entry, the lot. Accessory matches what YesDev.app declares: menu-bar item
+    # only. sync_dock changes it while Settings is open.
     NSApplication.sharedApplication().setActivationPolicy_(
         NSApplicationActivationPolicyAccessory)
 
@@ -867,6 +909,7 @@ def main() -> int:
         except (ValueError, OSError):
             pass
 
+    dock_mac.install(app)
     rumps.Timer(app._tick, 1).start()
     if opts.settings:
         # Wait until rumps has created the status item and finished launching.

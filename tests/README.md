@@ -273,6 +273,13 @@ It reports, per flash, how long the stand-in was frontmost and whether focus
 came back to the app that had it. No browser and no prompt are involved; the
 real-prompt run is a manual test.
 
+`tests/mac/test_dock.py` covers opening the app again, login starts, the Dock icon
+following the Settings window, and Resume, without showing a window. Checked by hand on
+macOS 27.3 with the signed app on 2026-12-30: 20 open and close cycles, opening over a
+full-screen app, Cmd-H, a second copy, and quitting. A window that is tied to one
+desktop when it opens gets left behind when macOS leaves the full-screen app, so repeat
+that check after changing `SettingsWindow.show`.
+
 ## Early-signal experiment (macOS)
 
 `early_focus_guard.py` and `early_focus_client.py` compare a cooperating

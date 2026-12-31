@@ -5,7 +5,8 @@ from AppKit import (
     NSApplication, NSBackingStoreBuffered, NSBezelStyleRounded, NSButton,
     NSButtonTypeSwitch, NSColor, NSFont, NSMakeRect, NSOpenPanel, NSPasteboard,
     NSPasteboardTypeString, NSPopUpButton, NSTabView, NSTabViewItem, NSTextField,
-    NSView, NSWindow, NSWindowStyleMaskClosable, NSWindowStyleMaskTitled,
+    NSView, NSWindow, NSWindowCollectionBehaviorCanJoinAllSpaces, NSWindowCollectionBehaviorDefault,
+    NSWindowStyleMaskClosable, NSWindowStyleMaskTitled,
 )
 from Foundation import NSObject, NSURL
 from pathlib import Path
@@ -21,7 +22,17 @@ class _YesDevSettingsActions(NSObject):
         self.controller.save()
 
     def cancel_(self, sender):
-        self.controller.window.orderOut_(None)
+        self.controller.window.close()
+
+    def windowWillClose_(self, _notification):
+        self.controller.closed()
+
+    def settle_(self, _):
+        self.controller.window.setCollectionBehavior_(NSWindowCollectionBehaviorDefault)
+
+    def resume_(self, sender):
+        self.controller.owner.resume()
+        self.controller.refresh_status()
 
     def browse_(self, sender):
         self.controller.browse()
@@ -45,25 +56,32 @@ class SettingsWindow:
         self.fields = {}
         self.choices = {}
         self.window = NSWindow.alloc().initWithContentRect_styleMask_backing_defer_(
-            NSMakeRect(0, 0, 680, 648), NSWindowStyleMaskTitled | NSWindowStyleMaskClosable,
+            NSMakeRect(0, 0, 680, 704), NSWindowStyleMaskTitled | NSWindowStyleMaskClosable,
             NSBackingStoreBuffered, False)
         self.window.setTitle_("Yes, Dev Settings")
         self.window.setReleasedWhenClosed_(False)
+        self.window.setDelegate_(self.actions)
+        self.is_open = False     # isVisible is also False while the app is hidden
         self.window.center()
         content = self.window.contentView()
-        self.label(content, "Yes, Dev", 28, 594, 620, 30, size=24, bold=True)
-        self.label(content, "Approvals, focus, and connections", 29, 568, 620, 22, secondary=True)
-        self.button(content, "Accessibility…", "accessibility:", 499, 599, 152, 30)
-        self.permission = self.label(content, "", 353, 568, 298, 22, secondary=True)
-        tabs = NSTabView.alloc().initWithFrame_(NSMakeRect(20, 101, 640, 448))
+        self.label(content, "Yes, Dev", 28, 650, 620, 30, size=24, bold=True)
+        self.status = self.label(content, "", 29, 624, 370, 22, secondary=True)
+        self.resume_button = self.button(content, "Resume", "resume:", 391, 655, 100, 30)
+        self.button(content, "Accessibility…", "accessibility:", 499, 655, 152, 30)
+        self.permission = self.label(content, "", 419, 624, 232, 22, secondary=True)
+        tabs = NSTabView.alloc().initWithFrame_(NSMakeRect(20, 101, 640, 504))
         content.addSubview_(tabs)
         general = self.tab(tabs, "General")
         focus = self.tab(tabs, "Focus & connection")
-        self.checkbox(general, "enabled", "Automatically approve debugging requests", 22, 379)
-        self.checkbox(general, "observe_only", "Observe only — record requests without approving", 22, 351)
-        self.checkbox(general, "include_edge", "Also approve Microsoft Edge requests", 22, 323)
-        self.checkbox(general, "include_brave", "Also approve Brave requests", 22, 295)
-        self.checkbox(general, "start_at_login", "Start Yes, Dev when I log in", 22, 267)
+        self.checkbox(general, "enabled", "Automatically approve debugging requests", 22, 435)
+        self.checkbox(general, "observe_only", "Observe only — record requests without approving", 22, 407)
+        self.checkbox(general, "include_edge", "Also approve Microsoft Edge requests", 22, 379)
+        self.checkbox(general, "include_brave", "Also approve Brave requests", 22, 351)
+        self.checkbox(general, "start_at_login", "Start Yes, Dev when I log in", 22, 323)
+        self.checkbox(general, "keep_in_dock", "Keep 'Yes, Dev' in the dock when running", 22, 295)
+        self.checkbox(general, "keep_in_menu_bar", "Keep 'Yes, Dev' in the menubar when running", 22, 267)
+        self.fields["keep_in_menu_bar"].setToolTip_(
+            "Without the icon, open Yes, Dev from Applications or the Dock to get Settings.")
         self.checkbox(general, "color_icon", "Use a colored menu bar icon", 22, 239)
         self.popup(general, "notify_style", "Approval notice", [
             ("Floating puffs", "puffs"), ("Toast card", "toast"), ("Silent", "none")], 208)
@@ -76,20 +94,20 @@ class SettingsWindow:
 
         self.popup(focus, "focus_mode", "Focus behavior", [
             ("Off", "off"), ("Quiet focus", "standard"),
-            ("Fast focus via local relay (experimental)", "relay")], 368,
+            ("Fast focus via local relay (experimental)", "relay")], 424,
             action="focusChanged:")
         self.label(focus, "Quiet focus returns you to your previous app after Chrome opens a prompt.\n"
                    "Fast focus shortens the interruption for tools using the address below.",
-                   22, 305, 574, 52, secondary=True)
-        self.label(focus, "Chrome or Brave data folder", 22, 272, 570, 22, bold=True)
-        path = self.textfield(focus, "relay_profile", 22, 237, 467, 26)
+                   22, 361, 574, 52, secondary=True)
+        self.label(focus, "Chrome or Brave data folder", 22, 328, 570, 22, bold=True)
+        path = self.textfield(focus, "relay_profile", 22, 293, 467, 26)
         path.setToolTip_("The data folder contains Local State and DevToolsActivePort, not the Default subfolder. "
                          "Brave's is ~/Library/Application Support/BraveSoftware/Brave-Browser.")
-        self.browse_button = self.button(focus, "Choose…", "browse:", 498, 235, 100, 30)
+        self.browse_button = self.button(focus, "Choose…", "browse:", 498, 291, 100, 30)
         self.label(focus, "Choose the folder containing the browser’s Local State file.",
-                   22, 208, 576, 22, secondary=True)
-        self.number(focus, "relay_port", "Local port", "default: 9333", 172)
-        self.checkbox(focus, "relay_hold", "Keep one browser connection open, so it asks once per launch", 22, 138)
+                   22, 264, 576, 22, secondary=True)
+        self.number(focus, "relay_port", "Local port", "default: 9333", 228)
+        self.checkbox(focus, "relay_hold", "Keep one browser connection open, so it asks once per launch", 22, 194)
         self.fields["relay_hold"].setToolTip_(
             "Chrome asks when you open it, while you are already in it, instead of when an agent "
             "first connects. Clients share that connection, also at the same time (Python 3.11 or "
@@ -97,16 +115,16 @@ class SettingsWindow:
             "for as long as the connection is held.")
         self.fields["relay_hold"].setTarget_(self.actions)
         self.fields["relay_hold"].setAction_("focusChanged:")
-        self.checkbox(focus, "relay_keep_open", "Keep the browser open and connected", 42, 110)
+        self.checkbox(focus, "relay_keep_open", "Keep the browser open and connected", 42, 166)
         self.fields["relay_keep_open"].setToolTip_(
             "Opens the browser hidden when Yes, Dev starts, reopens it after you quit it, and "
             "reconnects if the connection drops, so agents can still use it while the Mac is "
             "locked. Turn this off to keep the browser closed.")
-        self.label(focus, "Saved connection address", 22, 50, 176, 22, bold=True)
-        self.address = self.label(focus, "", 202, 50, 246, 22)
+        self.label(focus, "Saved connection address", 22, 106, 176, 22, bold=True)
+        self.address = self.label(focus, "", 202, 106, 246, 22)
         self.address.setSelectable_(True)
-        self.copy_button = self.button(focus, "Copy address", "copyAddress:", 454, 46, 144, 30)
-        self.relay_status = self.label(focus, "", 22, 4, 577, 40, secondary=True)
+        self.copy_button = self.button(focus, "Copy address", "copyAddress:", 454, 102, 144, 30)
+        self.relay_status = self.label(focus, "", 22, 60, 577, 40, secondary=True)
 
         self.error = self.label(content, "", 29, 53, 440, 44)
         self.error.setTextColor_(NSColor.systemRedColor())
@@ -177,7 +195,7 @@ class SettingsWindow:
         self.choices[key] = [value for _, value in choices]
 
     def show(self):
-        if not self.window.isVisible():
+        if not self.is_open:
             values = dict(self.owner.cfg)
             values["start_at_login"] = platform_mac.autostart_enabled()
             values["focus_mode"] = "relay" if values["relay_enabled"] else "standard" if values["quiet_focus"] else "off"
@@ -189,9 +207,20 @@ class SettingsWindow:
                 else:
                     field.setStringValue_(str(values[key]))
             self.error.setStringValue_("")
+        self.is_open = True
         self.focus_changed()
+        self.owner.sync_dock()       # before the window: a Dock app gets its menus
+        # Coming to the front can make macOS leave a full-screen app for a desktop.
+        # The window would stay behind, so show it on both, then keep it where it lands.
+        self.window.setCollectionBehavior_(NSWindowCollectionBehaviorCanJoinAllSpaces)
+        self.actions.performSelector_withObject_afterDelay_("settle:", None, 1.0)
         self.window.makeKeyAndOrderFront_(None)
         NSApplication.sharedApplication().activateIgnoringOtherApps_(True)
+
+    def closed(self):
+        """Every way of closing ends here: Save, Cancel, Esc, Cmd-W, the red button."""
+        self.is_open = False
+        self.owner.sync_dock()
 
     def focus_changed(self):
         active = self.choices["focus_mode"][self.fields["focus_mode"].indexOfSelectedItem()] == "relay"
@@ -206,6 +235,8 @@ class SettingsWindow:
         # not a field whose changes the user has not applied yet.
         self.address.setStringValue_(f"http://127.0.0.1:{self.owner.cfg['relay_port']}")
         self.relay_status.setStringValue_(self.owner.relay_status_text())
+        self.status.setStringValue_(self.owner.status_line())
+        self.resume_button.setHidden_(self.owner.paused_reason is None)
         self.permission.setStringValue_("Accessibility: granted" if platform_mac.is_trusted()
                                        else "Accessibility permission required")
 
@@ -229,7 +260,7 @@ class SettingsWindow:
         except Exception as exc:
             self.error.setStringValue_(str(exc))
             return
-        self.window.orderOut_(None)
+        self.window.close()
 
     def browse(self):
         panel = NSOpenPanel.openPanel()

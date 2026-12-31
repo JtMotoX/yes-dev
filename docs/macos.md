@@ -42,6 +42,14 @@ that certificate, so an update keeps its permissions. With `--sign -` there is n
 certificate, and every build has to be allowed again. The app uses the same settings
 and logs as the source version, and takes over **Start at login** from it.
 
+Open YesDev from Applications, Spotlight or the Dock to get Settings, also while it is
+already running. That works with the menu bar icon hidden, and with YesDev kept in the
+Dock through **Options > Keep in Dock**. It has a running dot and a place in Cmd-Tab only
+while Settings is open; tick **Keep 'Yes, Dev' in the dock when running** to have them
+all the time. Closing Settings leaves YesDev running, while Cmd-Q or **Quit** stops it
+and its helpers. Started at login, it shows no window. Untick **Keep 'Yes, Dev' in the
+menubar when running** to hide the menu bar icon.
+
 On macOS 27, the permission is **System & App Protection Override** in Privacy &
 Security. It can be limited to the browsers that Yes, Dev should approve; choose
 **Always**, because **Ask First** leaves prompts waiting. The local relay also

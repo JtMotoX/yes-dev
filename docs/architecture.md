@@ -249,6 +249,7 @@ in the data directory.
 | `yes_dev.pyw` | Windows tray UI, engine supervisor, config |
 | `yes_dev_mac.py` | macOS menu-bar UI, engine supervisor, config |
 | `mac_app.py` | Entry point of YesDev.app: the menu-bar app or one helper |
+| `dock_mac.py` | Opening YesDev.app again, telling a login start from the user's, and the app's menus |
 | `settings_mac.py`, `settings_model.py` | Native macOS settings window, validation, atomic persistence |
 | `watcher.ps1` | The UI Automation engine. Runs standalone too. |
 | `watcher_supervisor.py` | Windows prompt discovery, scoped workers, and stall recovery. Used by the tray. |
