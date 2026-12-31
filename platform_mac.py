@@ -133,6 +133,21 @@ def open_folder_settings() -> None:
                    check=False)
 
 
+# CGEventType: buttons down (left, right, other), drags with each, a key, and a modifier.
+PRESSES = (1, 3, 25, 6, 7, 27, 10, 12)
+
+
+def seconds_since_press() -> float:
+    """Seconds since the last key press, click or drag.
+
+    These can answer a prompt that has just appeared, or say that you went to an app.
+    Moving the pointer or scrolling does neither, so it must not hold anything up.
+    """
+    from Quartz import CGEventSourceSecondsSinceLastEventType, kCGEventSourceStateCombinedSessionState
+    return min(CGEventSourceSecondsSinceLastEventType(kCGEventSourceStateCombinedSessionState, kind)
+               for kind in PRESSES)
+
+
 def is_locked() -> bool:
     from Quartz import CGSessionCopyCurrentDictionary
     return bool((CGSessionCopyCurrentDictionary() or {}).get("CGSSessionScreenIsLocked"))

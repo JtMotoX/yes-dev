@@ -69,7 +69,9 @@ param(
     [long]$WorkerHwnd = 0,
     [int]$WorkerOwnerPid = 0,
     [string]$ProgressPath = '',
-    [switch]$LegacyFirst
+    [switch]$LegacyFirst,
+    # Only close the automation banner of this browser process, then exit.
+    [int]$BannerPid = 0
 )
 
 $ErrorActionPreference = 'Stop'
@@ -88,7 +90,7 @@ $BrowserProcess = @(
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
 
-Add-Type @"
+Add-Type -ReferencedAssemblies Accessibility @"
 using System;
 using System.Text;
 using System.Runtime.InteropServices;
@@ -248,6 +250,100 @@ public static class YesDevLegacy {
 
     static void Release(object value) {
         if (value != null && Marshal.IsComObject(value)) Marshal.ReleaseComObject(value);
+    }
+}
+
+// Once a connection is approved, the browser puts "<Browser> is being controlled by
+// automated test software" on every tab. Closing it in one window closes it in all of
+// them, and the connection stays. MSAA, not UI Automation: InvokePattern.Invoke blocks
+// for two seconds on this button (measured on Chrome, Edge and Brave 159).
+public static class YesDevBanner {
+    public const int None = 0, Open = 1, Pressed = 2;
+    const int Dialog = 0x12, StaticText = 0x29, PushButton = 0x2B;
+    static readonly System.Text.RegularExpressions.Regex Message = new System.Text.RegularExpressions.Regex(
+        @"^.{1,60} is being controlled by automated test software\.?$");
+
+    [DllImport("oleacc.dll")]
+    static extern int AccessibleObjectFromWindow(IntPtr hwnd, uint id, ref Guid iid,
+        [MarshalAs(UnmanagedType.Interface)] out Accessibility.IAccessible found);
+    [DllImport("oleacc.dll")]
+    static extern int AccessibleChildren(Accessibility.IAccessible parent, int start, int count,
+        [Out, MarshalAs(UnmanagedType.LPArray, ArraySubType = UnmanagedType.Struct, SizeParamIndex = 2)] object[] found,
+        out int got);
+
+    // A full object, or a simple child that only exists as a number under its parent.
+    struct Node { public Accessibility.IAccessible Owner; public object Id; public bool Simple; }
+
+    public static int Look(IntPtr hwnd, bool press) {
+        Guid iid = typeof(Accessibility.IAccessible).GUID;
+        Accessibility.IAccessible root;
+        if (AccessibleObjectFromWindow(hwnd, 0xFFFFFFFC, ref iid, out root) != 0 || root == null) return None;
+        return Look(root, press);
+    }
+
+    public static int Look(Accessibility.IAccessible root, bool press) {
+        Node banner, close;
+        if (!FindBanner(root, 0, out banner)) return None;
+        // "Turn off in settings" is in there too, and the window's title bar has a Close
+        // button of its own. Only the exact name inside the banner will do.
+        if (!press || !FindInside(banner.Owner, PushButton, IsClose, 0, out close)) return Open;
+        close.Owner.accDoDefaultAction(close.Id);
+        return Pressed;
+    }
+
+    static bool IsClose(string name) { return name == "Close"; }
+
+    static bool FindBanner(Accessibility.IAccessible parent, int depth, out Node found) {
+        found = new Node();
+        if (depth > 14) return false;
+        foreach (Node child in Children(parent)) {
+            if (child.Simple) continue;
+            int role = Role(child);
+            Node text;
+            // Other messages use an "Infobar" too, so its text decides.
+            if (role == Dialog && Name(child) == "Infobar") {
+                if (FindInside(child.Owner, StaticText, Message.IsMatch, 0, out text)) { found = child; return true; }
+            } else if (Searchable(role) && FindBanner(child.Owner, depth + 1, out found)) return true;
+        }
+        return false;
+    }
+
+    // Never the page, nor the parts of the window that hold many controls: menu bar,
+    // document, toolbar, list, tree, tab and tab strip.
+    static bool Searchable(int role) {
+        return role != 0x02 && role != 0x0F && role != 0x16 && role != 0x21 && role != 0x23 && role != 0x25 && role != 0x3C;
+    }
+
+    static bool FindInside(Accessibility.IAccessible parent, int role, Predicate<string> wanted, int depth, out Node found) {
+        found = new Node();
+        if (depth > 5) return false;
+        foreach (Node child in Children(parent)) {
+            if (Role(child) == role && wanted(Name(child))) { found = child; return true; }
+            if (!child.Simple && FindInside(child.Owner, role, wanted, depth + 1, out found)) return true;
+        }
+        return false;
+    }
+
+    static System.Collections.Generic.List<Node> Children(Accessibility.IAccessible parent) {
+        var nodes = new System.Collections.Generic.List<Node>();
+        int count = parent.accChildCount, got;
+        if (count <= 0) return nodes;
+        var found = new object[count];
+        if (AccessibleChildren(parent, 0, count, found, out got) < 0) return nodes;
+        for (int i = 0; i < got; i++) {
+            var full = found[i] as Accessibility.IAccessible;
+            if (full != null) nodes.Add(new Node { Owner = full, Id = 0 });
+            else if (found[i] is int) nodes.Add(new Node { Owner = parent, Id = found[i], Simple = true });
+        }
+        return nodes;
+    }
+
+    // An element can go away while it is read; it then has no role or name.
+    static int Role(Node node) {
+        try { return Convert.ToInt32(node.Owner.get_accRole(node.Id)); } catch { return 0; }
+    }
+    static string Name(Node node) {
+        try { return node.Owner.get_accName(node.Id) ?? ""; } catch { return ""; }
     }
 }
 "@
@@ -427,6 +523,75 @@ function Complete-PendingApprovals {
         }
     }
     return $completed
+}
+
+# ---------- the automation banner ----------
+
+$BannerWatchMs = 10000    # look this long after a prompt was answered
+$BannerSettleMs = 3000    # after closing one: it may be from an earlier connection
+
+function Get-BannerTime { return [Diagnostics.Stopwatch]::GetTimestamp() * 1000 / [Diagnostics.Stopwatch]::Frequency }
+# Runs beside the approval worker, so that its startup does not add to the time the
+# banner is on screen. Until a prompt has been answered, only Win32 calls are made.
+function Watch-Banner {
+    param($Browser, $Parent)
+    $prompts = @(); $first = $true
+    $answered = $null; $until = 0; $pressed = $null; $closed = $false
+    while (-not $Browser.HasExited -and -not ($Parent -and $Parent.HasExited)) {
+        if ($ProgressPath) { [IO.File]::WriteAllText($ProgressPath, 'banner') }
+        $now = Get-BannerTime
+        $open = @(); $windows = @()
+        foreach ($h in [YesDevWin]::VisibleOfClass($WindowClass)) {
+            if ([int][YesDevWin]::Pid($h) -ne $BannerPid) { continue }
+            if ([YesDevWin]::Title($h) -match $DialogPattern) { $open += $h } else { $windows += $h }
+        }
+        $gone = @($prompts | Where-Object { $open -notcontains $_ }).Count -gt 0
+        if ($gone -or ($first -and -not $open.Count)) {
+            $answered = $now; $until = $now + $BannerWatchMs; $closed = $false
+        }
+        $prompts = $open; $first = $false
+
+        # Notice the answer quickly at every Speed setting; this only lists windows.
+        $wait = if ($open.Count) { [Math]::Min($IntervalMs, 100) } else { $IntervalMs }
+        if ($null -ne $answered -and -not $windows.Count) {
+            $until = $now + $BannerWatchMs    # hidden for now; the banner waits there
+            $wait = 2000
+        } elseif ($null -ne $answered -and $now -lt $until) {
+            if (-not $closed) { $wait = 50 }
+            try {
+                $press = $null -eq $pressed -or $now - $pressed -ge 500
+                $state = 0
+                foreach ($h in $windows) {
+                    $state = [YesDevBanner]::Look($h, $press)
+                    if ($state) { break }
+                }
+                if ($state -and $press) {
+                    if ($null -eq $pressed) { $until = [Math]::Max($until, $now + $BannerSettleMs) }
+                    $pressed = $now
+                } elseif (-not $state -and $null -ne $pressed) {
+                    Write-Log "  automation banner closed (pid=$BannerPid)"
+                    $pressed = $null; $closed = $true; $until = $now + $BannerSettleMs
+                }
+            } catch { }    # a window can close, or be rebuilt, while it is read
+        } elseif ($null -ne $answered) {
+            if ($null -ne $pressed) { Write-Log "  automation banner could not be closed (pid=$BannerPid)" 'WARN' }
+            if (-not $open.Count) { return }
+            $answered = $null    # another prompt is still waiting for its answer
+        }
+        Start-Sleep -Milliseconds $wait
+    }
+}
+
+if ($BannerPid -gt 0) {
+    if ($ParentPid -le 0) { throw 'A banner worker requires a supervisor PID' }
+    try {
+        $supervisor = [Diagnostics.Process]::GetProcessById($ParentPid)
+        $browser = [Diagnostics.Process]::GetProcessById($BannerPid)
+    } catch { exit 0 }
+    if (-not $Observe -and $BrowserProcess -contains $browser.ProcessName) {
+        Watch-Banner -Browser $browser -Parent $supervisor
+    }
+    exit 0
 }
 
 # One engine is enough; a second would race the first onto the same dialog.

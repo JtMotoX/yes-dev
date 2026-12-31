@@ -142,8 +142,7 @@ class SettingsWindow:
         self.fields["relay_hold"].setToolTip_(
             "Chrome asks when you open it, while you are already in it, instead of when an agent "
             "first connects. Clients share that connection, also at the same time (Python 3.11 or "
-            "later; before that they take turns). Chrome shows its automation banner "
-            "for as long as the connection is held.")
+            "later; before that they take turns).")
         self.checkbox(focus, "relay_keep_open", "Keep the browser open and connected", 42, 166)
         self.fields["relay_keep_open"].setToolTip_(
             "Opens the browser hidden when Yes, Dev starts, reopens it after you quit it, and "

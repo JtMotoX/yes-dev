@@ -46,6 +46,8 @@ try {
         $profile = Join-Path $ResultDirectory ($spec.name + '-profile')
         New-Item -ItemType Directory -Path $profile -Force | Out-Null
         $state = @{devtools=@{remote_debugging=@{'user-enabled'=$true}};intl=@{app_locale=$config.language}}
+        # A new Brave profile shows its own notice first, and only one message at a time.
+        if ($spec.name -eq 'brave') { $state.brave = @{p3a=@{notice_acknowledged=$true}} }
         [IO.File]::WriteAllText((Join-Path $profile 'Local State'), ($state | ConvertTo-Json -Depth 5))
         $portFile = Join-Path $profile 'DevToolsActivePort'
         [IO.File]::WriteAllText($portFile,"0`n")
@@ -104,6 +106,27 @@ try {
             throw 'Requested Chinese button labels were not observed'
         }
         [void]$results.Add("$($sockets.Count) CDP handshakes, version replies, and persisted ACTION events")
+        if ($config.language -eq 'en-US') {
+            # The banner of every browser goes away, and the connections stay open.
+            $deadline = [datetime]::UtcNow.AddSeconds(12)
+            do {
+                $open = @($browsers | Where-Object { -not (Select-String -LiteralPath $log -SimpleMatch "automation banner closed (pid=$($_.Id))" -Quiet) })
+                if (-not $open.Count) { break }
+                Start-Sleep -Milliseconds 100
+            } while ([datetime]::UtcNow -lt $deadline)
+            if ($open.Count) { throw "Automation banner not closed for: $($open.ProcessName -join ', ')" }
+            # Do not trust the log alone: look at the windows once the workers are done.
+            $class = [regex]::Match($worker.Replace("`r`n", "`n"), '(?ms)^Add-Type -ReferencedAssemblies Accessibility @"\n(.*?)^"@').Groups[1].Value
+            Add-Type -ReferencedAssemblies Accessibility $class
+            Start-Sleep -Seconds 4
+            foreach ($browser in $browsers) {
+                $windows = @([YesDevWin]::VisibleOfClass('Chrome_WidgetWin_1') | Where-Object { [YesDevWin]::Pid($_) -eq $browser.Id })
+                if (-not $windows.Count) { throw "No window to check for $($browser.ProcessName)" }
+                if (@($windows | Where-Object { [YesDevBanner]::Look($_, $false) }).Count) { throw "Automation banner still shown in $($browser.ProcessName)" }
+            }
+            if (@($sockets | Where-Object { $_.State -ne 'Open' }).Count) { throw 'Closing the banner ended a connection' }
+            [void]$results.Add((@(Select-String -LiteralPath $log -SimpleMatch 'automation banner closed') | ForEach-Object { $_.Line.Trim() }) -join '; ')
+        }
         if ($config.inject_stall) {
             $supervisorLog = Get-Content (Join-Path $ResultDirectory 'supervisor.log')
             $timeout = @($supervisorLog | Where-Object {$_ -match 'worker stalled'})

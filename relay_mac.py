@@ -19,7 +19,7 @@ import uuid
 
 from cdp_relay import LaunchPrimer, Relay, read_endpoint
 from keep_open import ConnectionKeeper
-from platform_mac import DATA_DIR, helper_command
+from platform_mac import DATA_DIR, helper_command, seconds_since_press
 
 ROOT = Path(__file__).resolve().parent
 LOGGER = logging.getLogger("yesdev.relay")
@@ -119,8 +119,7 @@ def locked_reason():
 
 @pooled
 def idle_seconds():
-    from Quartz import CGEventSourceSecondsSinceLastEventType, kCGEventSourceStateCombinedSessionState
-    return CGEventSourceSecondsSinceLastEventType(kCGEventSourceStateCombinedSessionState, 0xFFFFFFFF)
+    return seconds_since_press()
 
 
 # The app that owns each standard data folder, under ~/Library/Application Support.

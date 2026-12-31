@@ -10,7 +10,7 @@ import time
 from cdp_relay import LOGGER, PRIME_IDLE_S
 
 START_AFTER_S = 5.0      # after Yes, Dev starts, let macOS reopen the browser itself first
-REOPEN_AFTER_S = 30.0    # after the browser quits; an update or a restart is back sooner
+REOPEN_AFTER_S = 5.0     # after the browser quits; one that restarts itself is back sooner
 OPEN_AGAIN_S = 60.0      # between attempts to open a browser that does not appear
 WINDOW_WAIT_S = 5.0      # for a running browser that shows no window to open one
 HIDE_AFTER_S = 20.0      # hide a browser we opened even if it never offers an endpoint
@@ -28,7 +28,7 @@ class ConnectionKeeper:
     """Open the browser, hold its connection, and put both back when they go.
 
     Nothing is opened or asked while blocked() gives a reason (a locked Mac), nor
-    within PRIME_IDLE_S of keyboard or mouse input: the browser comes forward to
+    within PRIME_IDLE_S of a key press or click: the browser comes forward to
     ask, and a Space typed into the prompt presses Cancel. A cancelled prompt is
     not repeated until the browser restarts.
 
@@ -42,7 +42,7 @@ class ConnectionKeeper:
     @param browser - pid(), hidden(), frontmost(), windows(), async open(), hide().
     @param endpoint - The browser's current debugging endpoint, or None.
     @param owner_pid - Async: the pid listening on that endpoint, or None.
-    @param idle_seconds - Seconds since the last keyboard or mouse input.
+    @param idle_seconds - Seconds since the last key press or click.
     @param blocked - Why no connection can be approved now, or None.
     """
 

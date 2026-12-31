@@ -23,6 +23,7 @@ ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 from focus_protocol import AppIdentity, ArmGate
 import focus_guard_mac as normal
+from platform_mac import seconds_since_press
 from AppKit import NSRunningApplication, NSWorkspace
 from ApplicationServices import AXUIElementSetMessagingTimeout
 from CoreFoundation import (
@@ -51,8 +52,8 @@ def live_identity(pid):
 
 
 def idle_age():
-    return normal.CGEventSourceSecondsSinceLastEventType(
-        normal.kCGEventSourceStateCombinedSessionState, normal.kCGAnyInputEventType)
+    # The same measure the relay waits for, or it would connect without giving focus back.
+    return seconds_since_press()
 
 
 class FdWatch:

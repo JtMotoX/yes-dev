@@ -14,6 +14,8 @@ class ApproveWithoutRaiseTests(unittest.TestCase):
         self.engine = object.__new__(watcher.Engine)
         self.engine.log = Mock()
         self.engine._log_press_state = Mock()
+        self.engine._banners = {}
+        self.engine._pause = Mock()
         self.engine._key_approve = Mock(return_value="Space")
         self.actions = []
         patcher = patch.object(watcher, "AXUIElementPerformAction", side_effect=self.perform)
@@ -33,6 +35,7 @@ class ApproveWithoutRaiseTests(unittest.TestCase):
         how = self.engine._approve(101, "sheet", "allow")
         self.assertEqual(how, "AXPress")
         self.assertEqual(self.actions, [("allow", "AXPress")])
+        self.assertIn(101, self.engine._banners, "the search for the banner starts with the press")
 
     def test_no_raise_before_the_keyboard_fallback(self):
         self.engine._sheet_still_up = Mock(return_value=True)

@@ -5,6 +5,23 @@ measured - the numbers are from this repo's own runs, not estimates.
 
 ## Unreleased
 
+### macOS: the browser is back sooner after you quit it
+
+With **Keep the browser open and connected**, YesDev now reopens the browser about 5
+seconds after you quit it, not 30. It also connects while you move the pointer or scroll:
+only key presses, clicks and drags hold it up for two seconds. Until now any movement did,
+so using the mouse could put the connection off for as long as you kept moving it.
+
+### The "controlled by automated test software" banner closes by itself
+
+After an approval, the browser puts this banner on every tab for as long as the
+connection is open. YesDev now closes it, in Chrome, Edge and Brave, on macOS and
+Windows. The connection stays, and nothing comes to the front. Measured with version
+159: about 0.1 seconds to half a second after the approval on macOS (Brave), and 0.2 to 0.7
+seconds on Windows (Chrome, Edge and Brave). On macOS a browser that is hidden at that
+moment loses its banner when you show it. **Observe only** leaves the banner alone, and it stays
+in browsers that are not in English.
+
 ### macOS: YesDev shows when it needs you
 
 The menu bar icon turns gold when YesDev is paused or needs a look, and red when it cannot

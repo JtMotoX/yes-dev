@@ -39,17 +39,27 @@ public static class YesDevWin {
  public static uint Pid(IntPtr h) { return Windows.Find(w => w.Handle == h).ProcessId; }
  public static bool IsWindowVisible(IntPtr h) { var w=Windows.Find(x=>x.Handle==h); return w!=null && w.Visible; }
 }
+public static class YesDevBanner {
+ public static Func<IntPtr,bool,int> Handler;
+ public static int Look(IntPtr h, bool press) { return Handler(h, press); }
+}
 public static class FakeAutomation {
  public static object Host;
  public static object FromHandle(IntPtr h) { return Host; }
 }
 '@
-foreach ($name in @('Find-DialogWindows','Approve-Dialog','Invoke-Element','Complete-PendingApprovals')) {
+foreach ($name in @('Find-DialogWindows','Approve-Dialog','Invoke-Element','Complete-PendingApprovals','Watch-Banner')) {
     $definition = $ast.EndBlock.Statements | Where-Object {
         $_ -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $_.Name -eq $name
     }
     if (-not $definition) { throw "Missing function: $name" }
     . ([scriptblock]::Create($definition.Extent.Text))
+}
+foreach ($name in @('BannerWatchMs','BannerSettleMs')) {
+    $statement = $ast.EndBlock.Statements | Where-Object {
+        $_ -is [System.Management.Automation.Language.AssignmentStatementAst] -and $_.Left.Extent.Text -eq ('$' + $name)
+    }
+    . ([scriptblock]::Create($statement.Extent.Text))
 }
 $loop = $ast.EndBlock.Statements | Where-Object { $_ -is [System.Management.Automation.Language.WhileStatementAst] }
 if (@($loop).Count -ne 1) { throw 'Expected exactly one watcher loop' }
@@ -73,7 +83,12 @@ function Write-Log {
     if($RequireWrite -and $script:failLog) { throw 'Simulated log write failure' }
     [void]$script:messages.Add("${Level}:$Message")
 }
-function Start-Sleep { param($Milliseconds) }
+function Start-Sleep {
+    param($Milliseconds)
+    $script:clock += $Milliseconds
+    if ($script:onSleep) { . $script:onSleep }
+    if ($script:clock -gt 100000) { throw 'The banner search did not end' }
+}
 # The native COM bridge has a separate test against a real Windows control.
 function Invoke-LegacyElement {
     param($Element, [IntPtr]$DialogHwnd)
@@ -295,6 +310,152 @@ Test-Case 'Browser restart clears the original pending identity' {
     Assert-Equal $pendingApprovals.Count 1 'Only new owner remains pending'
     $window.Visible=$false; . $sweep
     Assert-Equal $approved 2 'New owner dismissal counted once'
+}
+# The automation banner: first when to look and press, with the search replaced.
+function Get-BannerTime { return $script:clock }
+function Start-BannerCase([bool]$Shown = $true) {
+    $script:clock = 0; $script:onSleep = $null; $script:looks = 0; $script:presses = @()
+    $script:shown = $Shown; $script:bannerWorks = $true; $script:failTree = $false
+    $script:BannerPid = 101; $script:IntervalMs = 250
+    $script:page = New-Object FakeWindow
+    $page.Handle = [IntPtr]21; $page.Class = 'Chrome_WidgetWin_1'; $page.TitleText = 'Page - Brave'
+    $page.ProcessId = 101; $page.Visible = $true
+    [YesDevWin]::Windows.Add($page)
+    $script:fakeBrowser = [pscustomobject]@{HasExited=$false}
+    [YesDevBanner]::Handler = {
+        param($Hwnd, $Press)
+        $script:looks++
+        if ($Hwnd -ne [IntPtr]21) { throw 'Looked in the wrong window' }
+        if ($script:failTree) { throw 'Transient accessibility error' }
+        if (-not $script:shown) { return 0 }
+        if (-not $Press) { return 1 }
+        $script:presses += $script:clock
+        if ($script:bannerWorks) { $script:shown = $false }
+        return 2
+    }
+}
+Test-Case 'Banner is closed once after the approval' {
+    Start-BannerCase; $window.Visible=$false
+    Watch-Banner -Browser $fakeBrowser
+    Assert-Equal ($presses -join ',') '0' 'One press, at once'
+    Assert-Equal @($messages | Where-Object {$_ -like 'INFO:*banner closed*'}).Count 1 'One record'
+    Assert-Equal @($messages | Where-Object {$_ -like 'ACTION:*'}).Count 0 'Not an approval'
+    Assert-Equal ($script:clock -lt 4000) $true 'The worker ends soon after'
+}
+Test-Case 'Banner search waits for the prompt to be answered' {
+    Start-BannerCase
+    $script:onSleep = { if ($script:clock -ge 1000 -and $script:window.Visible) { $script:looksBefore=$script:looks; $script:window.Visible=$false } }
+    Watch-Banner -Browser $fakeBrowser
+    Assert-Equal $looksBefore 0 'No accessibility reads before the answer'
+    Assert-Equal ($presses -join ',') '1000' 'Pressed right after the answer'
+}
+Test-Case 'Relaxed speed does not delay the close' {
+    Start-BannerCase; $script:IntervalMs=750
+    $script:onSleep = { if ($script:clock -ge 1000) { $script:window.Visible=$false } }
+    Watch-Banner -Browser $fakeBrowser
+    Assert-Equal ($presses[0] -le 1100) $true "Pressed at $($presses[0])"
+}
+Test-Case 'Late banner and a second one are both closed' {
+    Start-BannerCase $false; $window.Visible=$false; $script:times=0
+    $script:onSleep = { if (($script:times -eq 0 -and $script:clock -ge 4000) -or ($script:times -eq 1 -and $script:clock -ge 6000)) { $script:times++; $script:shown=$true } }
+    Watch-Banner -Browser $fakeBrowser
+    Assert-Equal $presses.Count 2 'Both banners'
+}
+Test-Case 'Banner search ends by itself' {
+    Start-BannerCase $false; $window.Visible=$false
+    Watch-Banner -Browser $fakeBrowser
+    Assert-Equal ($script:clock -ge 10000 -and $script:clock -lt 11000) $true "Ended at $($script:clock)"
+}
+Test-Case 'Ignored banner press is repeated twice a second at most' {
+    Start-BannerCase; $window.Visible=$false; $script:bannerWorks=$false
+    Watch-Banner -Browser $fakeBrowser
+    Assert-Equal ($presses.Count -gt 5 -and $presses.Count -le 21) $true "Presses: $($presses.Count)"
+    Assert-Equal @($messages | Where-Object {$_ -like 'WARN:*could not be closed*'}).Count 1 'One warning'
+}
+Test-Case 'Hidden browser window is waited for' {
+    Start-BannerCase; $window.Visible=$false; $page.Visible=$false
+    $script:onSleep = { if ($script:clock -ge 30000) { $script:page.Visible=$true } }
+    Watch-Banner -Browser $fakeBrowser
+    Assert-Equal $presses.Count 1 'Closed once it can be read'
+}
+Test-Case 'Windows of other processes are not read' {
+    Start-BannerCase; $window.Visible=$false; $page.ProcessId=202
+    $script:onSleep = { if ($script:clock -ge 20000) { $script:fakeBrowser.HasExited=$true } }
+    Watch-Banner -Browser $fakeBrowser
+    Assert-Equal $looks 0 'No reads'
+}
+Test-Case 'Transient tree errors do not end the banner search' {
+    Start-BannerCase; $window.Visible=$false; $script:failTree=$true
+    $script:onSleep = { if ($script:clock -ge 1000) { $script:failTree=$false } }
+    Watch-Banner -Browser $fakeBrowser
+    Assert-Equal $presses.Count 1 'Closed after recovery'
+}
+# Then the real search, on the tree read from Chrome, Edge and Brave 159.
+$realBanner = [regex]::Match($source.Replace("`r`n","`n"), '(?ms)^public static class YesDevBanner \{.*?^\}').Value
+if (-not $realBanner) { throw 'Missing class: YesDevBanner' }
+Add-Type -ReferencedAssemblies Accessibility @"
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+$($realBanner.Replace('class YesDevBanner', 'class RealBanner'))
+[ComVisible(true)]
+public class FakeNode : Accessibility.IAccessible {
+ public static List<string> Pressed = new List<string>();
+ public static List<string> Read = new List<string>();
+ readonly int role; readonly string name; readonly FakeNode[] kids;
+ public FakeNode(int role, string name, params FakeNode[] kids) { this.role=role; this.name=name; this.kids=kids; }
+ public int accChildCount { get { Read.Add(name); return kids.Length; } }
+ public object get_accChild(object id) { int i=(int)id; return i==0 ? this : kids[i-1]; }
+ public object get_accRole(object id) { return role; }
+ public string get_accName(object id) { return name; }
+ public void accDoDefaultAction(object id) { Pressed.Add(name); }
+ public object accParent { get { return null; } }
+ public object accFocus { get { return null; } }
+ public object accSelection { get { return null; } }
+ public string get_accValue(object id) { return null; }
+ public void set_accValue(object id, string value) { }
+ public void set_accName(object id, string value) { }
+ public string get_accDescription(object id) { return null; }
+ public object get_accState(object id) { return 0; }
+ public string get_accHelp(object id) { return null; }
+ public int get_accHelpTopic(out string file, object id) { file=null; return 0; }
+ public string get_accKeyboardShortcut(object id) { return null; }
+ public string get_accDefaultAction(object id) { return null; }
+ public void accSelect(int flags, object id) { }
+ public void accLocation(out int l, out int t, out int w, out int h, object id) { l=t=w=h=0; }
+ public object accNavigate(int direction, object start) { return null; }
+ public object accHitTest(int x, int y) { return null; }
+}
+"@
+function New-Node([int]$Role, [string]$Name, [FakeNode[]]$Kids = @()) { return [FakeNode]::new($Role, $Name, $Kids) }
+function New-Infobar($Message = 'Brave is being controlled by automated test software', $Close = 'Close') {
+    New-Node 0x12 'Infobar' @((New-Node 0x10 '' @((New-Node 0x29 $Message), (New-Node 0x2B 'Turn off in settings'))),
+        (New-Node 0x10 '' @((New-Node 0x2B $Close))))
+}
+function New-Browser([FakeNode[]]$Bars = @()) {
+    [FakeNode]::Pressed.Clear(); [FakeNode]::Read.Clear()
+    New-Node 0x0A 'Page - Brave' @((New-Node 0x10 '' @((New-Node 0x2B 'Close'), (New-Node 0x16 'Toolbar'),
+        (New-Node 0x0F 'Imitation page' @((New-Infobar))), (New-Node 0x14 'Infobar Container' $Bars))))
+}
+Test-Case 'Real search presses only Close inside the banner' {
+    foreach ($product in 'Chrome', 'Microsoft Edge', 'Brave') {
+        $tree = New-Browser @((New-Infobar 'Restore pages?'), (New-Infobar "$product is being controlled by automated test software."))
+        Assert-Equal ([RealBanner]::Look($tree, $false)) 1 'Seen'
+        Assert-Equal ([FakeNode]::Pressed.Count) 0 'Looking presses nothing'
+        Assert-Equal ([RealBanner]::Look($tree, $true)) 2 'Pressed'
+        Assert-Equal ([FakeNode]::Pressed -join ',') 'Close' 'One button'
+    }
+}
+Test-Case 'Real search leaves other messages and pages alone' {
+    $tree = New-Browser @((New-Infobar 'Restore pages?'), (New-Infobar 'Is Brave being controlled by automated test software'))
+    Assert-Equal ([RealBanner]::Look($tree, $true)) 0 'Nothing to close'
+    Assert-Equal ([FakeNode]::Pressed.Count) 0 'No presses'
+    Assert-Equal ([FakeNode]::Read -contains 'Imitation page') $false 'The page is not searched'
+    Assert-Equal ([FakeNode]::Read -contains 'Toolbar') $false 'The toolbar is not searched'
+}
+Test-Case 'Real search never presses another button when Close is missing' {
+    Assert-Equal ([RealBanner]::Look((New-Browser @((New-Infobar -Close 'Close tab'))), $true)) 1 'Seen, not pressed'
+    Assert-Equal ([FakeNode]::Pressed.Count) 0 'No presses'
 }
 $sha = [Security.Cryptography.SHA256]::Create()
 $sourceHash = [BitConverter]::ToString($sha.ComputeHash([IO.File]::ReadAllBytes($SourcePath))).Replace('-','')

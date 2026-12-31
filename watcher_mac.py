@@ -43,6 +43,9 @@ that's all this looks at now. And Chrome sets no AXIdentifier here, so dedupe
 keys on position and size. `docs/mac/ax_probe.py` re-dumps the tree if a
 future Chrome moves it.
 
+After an approval it also closes the browser's "controlled by automated test
+software" banner; see docs/architecture.md.
+
 Runs standalone:
 
     python3 watcher_mac.py --observe        # log dialogs and buttons, never click
@@ -147,7 +150,20 @@ ACTIVATION_GUARD_S = 0.6
 # Tab stops to walk looking for Allow: three buttons plus slack.
 MAX_TAB_STOPS = 6
 
-
+# The banner the browser adds to every tab once a connection is approved. It has
+# "Turn off in settings" next to Close, so the button is matched by its exact label,
+# and only under this message.
+BANNER_PATTERN = re.compile(r"^.{1,60} is being controlled by automated test software\.?$", re.I)
+CLOSE_PATTERN = re.compile(r"^close$", re.I)
+BANNER_FAST_S = 10.0     # after an approval, or once the browser is shown again, look ...
+BANNER_POLL_S = 0.05     # ... this often, until the banner has been closed
+BANNER_SLOW_S = 1.0      # then this often for as long as the browser runs
+BANNER_REPRESS_S = 0.5   # give a press this long before trying again ...
+BANNER_GIVE_UP_S = 10.0  # ... and after this long, say so and try far less often
+BANNER_RETRY_S = 60.0
+# Never searched: the page, and the parts of the window that hold many controls.
+BANNER_SKIP_ROLES = {"AXWebArea", "AXToolbar", "AXTabGroup", "AXTextField", "AXSheet", "AXMenuBar"}
+BANNER_DEPTH = 12
 
 
 def _copy_attribute(element, name):
@@ -291,6 +307,54 @@ def _is_visible(element) -> bool:
     return True
 
 
+def _find_banner(element, depth: int = 0):
+    """The automation banner's container under a window, or None.
+
+    Chromium names the container "Infobar" with the alert-dialog subrole. Other
+    messages, such as "Restore pages?", use the same container, so the text decides.
+    """
+    if depth > BANNER_DEPTH or (_attr(element, "AXRole") or "") in BANNER_SKIP_ROLES:
+        return None
+    if _attr(element, "AXSubrole") == "AXApplicationAlertDialog":
+        return element if _find_in_banner(element, "AXStaticText", BANNER_PATTERN) is not None else None
+    for child in _attr(element, "AXChildren") or []:
+        found = _find_banner(child, depth + 1)
+        if found is not None:
+            return found
+    return None
+
+
+def _find_in_banner(element, role: str, pattern, depth: int = 0):
+    """The first element with this role whose label or text matches the pattern."""
+    if depth > 6:
+        return None
+    if _attr(element, "AXRole") == role:
+        text = _element_label(element) or str(_attr(element, "AXValue") or "").strip()
+        if pattern.match(text):
+            return element
+    for child in _attr(element, "AXChildren") or []:
+        found = _find_in_banner(child, role, pattern, depth + 1)
+        if found is not None:
+            return found
+    return None
+
+
+class _BannerWatch:
+    """The search for one browser's banner. It lasts as long as the browser does.
+
+    A hidden browser does not update what Accessibility sees, so its banner turns up
+    only once it is shown again. The browser can also bring the banner back later,
+    for example when one of several direct connections ends.
+    """
+
+    def __init__(self, now: float) -> None:
+        self.fast_until = now + BANNER_FAST_S
+        self.next_at = now
+        self.found_at: float | None = None       # the banner that is there now
+        self.pressed_at: float | None = None     # the last press on it
+        self.gave_up = False
+
+
 class Engine:
     def __init__(self, observe: bool = False, poll_ms: int = POLL_MS_DEFAULT,
                  include_edge: bool = False, log_path: Path = LOG_PATH,
@@ -312,6 +376,7 @@ class Engine:
         self._audited: set[tuple] = set()    # sheet-candidate decisions already logged
         self._first_seen: dict[str, float] = {}  # dedupe key -> sweep clock when first seen
         self._next_diagnostic_at = 0.0
+        self._banners: dict[int, _BannerWatch] = {}  # browser pid -> search in progress
 
     # -------- logging: byte-for-byte the format the tray parses --------
 
@@ -686,7 +751,8 @@ class Engine:
         # A sheet that goes without a successful press was dismissed by something
         # else - teardown, or the user. Say so rather than credit a press.
         pressed = "AXPress" if ax_ok else "AlreadyDismissed"
-        time.sleep(VERIFY_WAIT_S)
+        self._banners[pid] = _BannerWatch(time.monotonic())
+        self._pause(VERIFY_WAIT_S)
         self._log_press_state(host, button, "after first AXPress")
         if not self._sheet_still_up(host, button):
             return pressed
@@ -696,6 +762,75 @@ class Engine:
             time.sleep(guard_left)
         return self._key_approve(pid, host, button, pressed)
 
+    # -------- the automation banner --------
+
+    def _pause(self, seconds: float) -> None:
+        """Sleep, closing banners meanwhile. Without one to look for, it only sleeps."""
+        end = time.monotonic() + seconds
+        while self._banners:
+            self._close_banners()
+            left = end - time.monotonic()
+            if left <= 0:
+                return
+            if self._banners:
+                wake = min(watch.next_at for watch in self._banners.values()) - time.monotonic()
+                time.sleep(max(0.01, min(left, wake)))
+        time.sleep(max(0.0, end - time.monotonic()))
+
+    def _close_banners(self) -> None:
+        for pid, watch in list(self._banners.items()):
+            now = time.monotonic()
+            if now < watch.next_at:
+                continue
+            try:
+                with objc.autorelease_pool():
+                    done = self._check_banner(pid, watch, now)
+            except Exception as exc:
+                self.log(f"  automation banner error: {exc!r}", "WARN")
+                done = True          # until the next approval
+            if done:
+                self._banners.pop(pid, None)
+
+    def _check_banner(self, pid: int, watch: _BannerWatch, now: float) -> bool:
+        """Close the banner if it is there. Returns True once the browser is gone.
+
+        Closing it in one window closes it in all of them, and the connection stays.
+        The page and the pointer are not touched, and the browser is not activated.
+        """
+        try:
+            os.kill(pid, 0)
+        except OSError:
+            return True
+        app = AXUIElementCreateApplication(pid)
+        # Full screen adds windows without contents. With only those, or none, the
+        # browser is on another desktop or the screen is locked.
+        windows = [w for w in _attr(app, "AXWindows") or [] if _attr(w, "AXChildren")]
+        if not windows or _attr(app, "AXHidden"):
+            watch.fast_until = now + BANNER_FAST_S    # look closely once it is back
+            watch.next_at = now + self.poll_s
+            return False
+        banner = next((b for b in map(_find_banner, windows) if b is not None), None)
+        if banner is None:
+            if watch.pressed_at is not None:
+                self.log(f"  automation banner closed (pid={pid})")
+                watch.fast_until = now
+            watch.found_at = watch.pressed_at = None
+            watch.gave_up = False
+            watch.next_at = now + (BANNER_POLL_S if now < watch.fast_until else BANNER_SLOW_S)
+            return False
+        if watch.found_at is None:
+            watch.found_at = now
+        if now - watch.found_at >= BANNER_GIVE_UP_S and not watch.gave_up:
+            self.log(f"  automation banner could not be closed (pid={pid})", "WARN")
+            watch.gave_up = True
+        watch.next_at = now + (BANNER_SLOW_S if watch.gave_up else BANNER_POLL_S)
+        again = BANNER_RETRY_S if watch.gave_up else BANNER_REPRESS_S
+        if watch.pressed_at is None or now - watch.pressed_at >= again:
+            button = _find_in_banner(banner, "AXButton", CLOSE_PATTERN)
+            if button is not None:
+                AXUIElementPerformAction(button, "AXPress")
+                watch.pressed_at = now
+        return False
     def _element_summary(self, element) -> str:
         """Return the AX identity and geometry used to audit a pending click."""
         attributes = {
@@ -832,6 +967,9 @@ class Engine:
             # sweep will start seeing elements. Better than exiting and looking dead.
         self.log(f"engine started (observe={self.observe}, interval={int(self.poll_s * 1000)}ms, "
                  f"bundles={len(self.bundles)}, pid={os.getpid()})")
+        if not self.observe:
+            # A changed setting restarts this engine, but not the connection.
+            self._banners = {pid: _BannerWatch(time.monotonic()) for pid in self.chrome_pids()}
         while True:
             if self.exit_with_parent and os.getppid() != self._parent_pid:
                 # The tray is gone (quit, crashed, killed, logged out) and we have
@@ -849,7 +987,7 @@ class Engine:
                     self.sweep()
             except Exception as exc:
                 self.log(f"loop error: {exc!r}", "ERROR")
-            time.sleep(self.poll_s)
+            self._pause(self.poll_s)
 
 
 def main(argv=None) -> int:

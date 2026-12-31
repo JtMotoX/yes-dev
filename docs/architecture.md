@@ -141,6 +141,33 @@ Two macOS-specific traps recorded with the [Accessibility probe](mac/ax_probe.py
   pyobjc has no `.pointValue()`, and a key that silently falls back to object
   identity changes on every sweep, which defeats the dedupe entirely.
 
+### Closing the automation banner
+
+An approved connection makes the browser add "*Browser* is being controlled by
+automated test software" to every tab of every window. No setting prevents it. Closing
+it in one window closes it in all of them, and the connection stays open.
+
+Without an approval nothing is read. The page, toolbars and tab strip are never searched.
+Only a button named exactly **Close**, inside the infobar with this message, is pressed:
+**Turn off in settings** is next to it, and on Windows the title bar has a Close button
+too. The log gets an `INFO` line, not an `[ACTION]`, so it does not count as an approval.
+
+- **macOS:** `watcher_mac.py` looks about every 50 ms after it presses Allow, and once a
+  second after that for as long as the browser runs. One look takes a few milliseconds.
+  It cannot stop earlier: a hidden browser does not update what Accessibility sees, and
+  **Keep the browser open and connected** hides the browser right after the approval. The
+  banner then turns up when you show the browser, and is closed at that moment. The same
+  goes for a browser on another desktop and for a locked screen.
+- **Windows:** the supervisor starts one extra `watcher.ps1 -BannerPid` worker per
+  browser with a prompt. It starts beside the approval worker, so its startup does not
+  delay the close, and it takes none of the four approval slots. It looks for up to 10
+  seconds, and 3 more after closing one, because the first can belong to an earlier
+  connection. A minimized browser does update what it sees. It uses MSAA:
+  `InvokePattern.Invoke` blocks for two seconds on this button.
+
+Limits: the banner stays in browsers that are not in English. On Windows it also stays
+when it has to wait more than 10 seconds behind another such message, and when one of
+several clients that connect without the relay disconnects, which brings it back.
 macOS also demands an **Accessibility grant** that has no Windows equivalent.
 This is TCC, it is deliberate, and it cannot be scripted around: AppleScript and
 System Events need exactly the same grant, so there is no side door.

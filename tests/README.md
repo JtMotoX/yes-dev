@@ -148,7 +148,8 @@ supervisor termination while a worker is blocked. A test-only copy injects a
 30-second stall after an Allow button has been identified. Healthy prompts must
 finish before the stall timeout, and the blocked prompt must complete after
 worker recovery. Each successful connection must answer `Browser.getVersion`
-and produce exactly one persisted ACTION event. Only test-owned processes are
+and produce exactly one persisted ACTION event. With English browsers, the automation
+banner of each one must also be closed without ending a connection. Only test-owned processes are
 stopped. These are short tests, not an unattended soak.
 
 - `watcher-regression.ps1` extracts the original functions and one bounded loop
@@ -156,6 +157,8 @@ stopped. These are short tests, not an unattended soak.
   Owner checks include Chrome and Edge restarts between adjacent sweeps, PID
   reuse by another program, unavailable owners, warning recovery, and pending
   approvals across a restart. These restart cases use simulated process data.
+  The banner cases run the real wait loop with a simulated clock, and the real
+  search on a stand-in for the browser's accessibility tree.
 - Argument probes run the actual parameter and normalization code through
   `powershell.exe -File`.
 - `tray-launch.py` extracts the real launch method and records process arguments.

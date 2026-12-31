@@ -134,5 +134,67 @@ class SupervisorTests(unittest.TestCase):
         self.assertFalse(self.supervisor.workers)
 
 
+class BannerWorkerTests(SupervisorTests):
+    """The approval scheduling above must not change when banners are closed too."""
+
+    def setUp(self):
+        super().setUp()
+        self.helpers = []
+
+        def launch_banner(pid, path):
+            process = Process(1000 + len(self.helpers))
+            self.helpers.append((pid, path, process))
+            return process
+
+        self.supervisor.launch_banner = launch_banner
+
+    def test_one_worker_per_browser_beside_the_approval_slots(self):
+        dialogs = [(n, 10) for n in range(1, 9)] + [(20, 20)]
+        self.supervisor.tick(dialogs, 0)
+        self.supervisor.tick_banners(dialogs, 0)
+        self.supervisor.tick_banners(dialogs, 1)
+        self.assertEqual(sorted(pid for pid, _, _ in self.helpers), [10, 20])
+        self.assertEqual(len(self.supervisor.workers), 4)
+
+    def test_finished_worker_starts_again_only_for_another_prompt(self):
+        self.supervisor.tick_banners([(1, 10)], 0)
+        self.helpers[0][2].code = 0
+        self.supervisor.tick_banners([], 1)
+        self.supervisor.tick_banners([], 2)
+        self.assertEqual(len(self.helpers), 1)
+        self.supervisor.tick_banners([(2, 10)], 3)
+        self.assertEqual(len(self.helpers), 2)
+
+    def test_stalled_worker_is_replaced_after_the_prompt_is_gone(self):
+        self.supervisor.tick_banners([(1, 10)], 0)
+        self.helpers[0][1].write_text('banner')
+        self.supervisor.tick_banners([], 1)
+        self.supervisor.tick_banners([], 7)
+        self.assertTrue(self.helpers[0][2].killed)
+        self.helpers[0][2].code = 1
+        self.supervisor.tick_banners([], 8)
+        self.assertEqual(len(self.helpers), 2)
+
+    def test_a_worker_that_keeps_failing_is_given_up(self):
+        for second in range(10):
+            self.supervisor.tick_banners([(1, 10)], second)
+            self.helpers[-1][2].code = 1
+        self.assertEqual(len(self.helpers), 3)
+        self.supervisor.tick_banners([], 11)
+        self.assertFalse(self.supervisor.banner_failures)
+        self.supervisor.tick_banners([(2, 10)], 12)
+        self.assertEqual(len(self.helpers), 4)
+
+    def test_observe_only_starts_none(self):
+        self.supervisor.launch_banner = None
+        self.supervisor.tick_banners([(1, 10)], 0)
+        self.assertFalse(self.supervisor.banners)
+
+    def test_shutdown_stops_banner_workers(self):
+        self.supervisor.tick_banners([(1, 10)], 0)
+        self.supervisor.close()
+        self.assertTrue(self.helpers[0][2].killed)
+
+
 if __name__ == '__main__':
     unittest.main()

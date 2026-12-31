@@ -161,8 +161,8 @@ at the same time. This needs Python 3.11 or later; on older versions clients tak
 turns, and a second client at the same time gets its own prompt. Sharing has the
 [limits of the Windows relay](concurrent-relay.md#shared-state-and-limits): for
 example, Playwright needs `noDefaults: true`. The relay also picks when: as soon as you open
-Chrome yourself and it is in front with your hands off the keyboard and mouse
-for two seconds, the relay asks for the connection then, so the one prompt
+Chrome yourself and it is in front without a key press or click for two
+seconds, the relay asks for the connection then, so the one prompt
 lands while you are already in Chrome and no agent triggers it later. If Chrome
 starts in the background, or you are busy in it for the first minute, the first
 agent opens the connection instead, as before. A Chrome that was already
@@ -174,14 +174,15 @@ would over any connection.
 Tick **Keep the browser open and connected** below it to have that connection ready
 at any time, for example for agents that work while the Mac is locked. Yes, Dev then:
 
-- opens the browser when Yes, Dev starts, and about 30 seconds after you quit it;
+- opens the browser when Yes, Dev starts, and about 5 seconds after you quit it;
 - connects whenever the browser is running without a connection, including right
   after an unlock;
 - hides the browser again when it was only on screen for the prompt, or because an
   agent opened a tab. It stays in the Dock, and stays visible once you click it.
 
 The browser comes to the front for a few seconds while it opens and asks. Yes, Dev
-waits for two seconds without keyboard or mouse input first, and does not repeat a
+waits for two seconds without a key press or click first (moving the pointer or scrolling
+does not count), and does not repeat a
 prompt you cancel until the browser restarts. Turn the option off to keep the
 browser closed. It needs the browser's standard data folder. Combined with **Start
 Yes, Dev when I log in**, the connection is there after every login.
@@ -198,8 +199,9 @@ a disconnect, which is when they were created with `disposeOnDetach: true`
 cleanup, or does not answer, the relay closes the held connection rather than
 hand the next client a browser in an unknown state; the next client then costs
 one prompt. While hold is on, `Browser.close` from any client ends that client,
-never your Chrome. Chrome shows its "controlled by automated test software"
-banner for as long as the connection is held.
+never your Chrome. The browser's "controlled by automated test software" banner,
+which would stay for as long as the connection is held, is
+[closed for you](architecture.md#closing-the-automation-banner).
 
 ## Known limitations
 

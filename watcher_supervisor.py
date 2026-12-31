@@ -122,9 +122,11 @@ class Worker:
 
 
 class Supervisor:
-    def __init__(self, directory, launch, log, max_workers=4, stall_seconds=5, startup_seconds=10):
+    def __init__(self, directory, launch, log, max_workers=4, stall_seconds=5, startup_seconds=10,
+                 launch_banner=None):
         self.directory = Path(directory)
         self.launch = launch
+        self.launch_banner = launch_banner    # None leaves the automation banner alone
         self.log = log
         self.max_workers = max_workers
         self.stall_seconds = stall_seconds
@@ -133,6 +135,57 @@ class Supervisor:
         self.retry_at = {}
         self.legacy_first = set()
         self.sequence = 0
+        self.banners = {}           # browser pid -> worker that closes its banner
+        self.banner_failures = {}   # browser pid -> crashes and stalls in a row
+
+    def next_progress(self):
+        # Windows can remove the empty temporary folder between prompts.
+        self.directory.mkdir(exist_ok=True)
+        self.sequence += 1
+        return self.directory / f"progress-{self.sequence}"
+
+    def stop_if_stalled(self, worker, now, subject):
+        """Stop a process that has not reported progress in time. True if it did now."""
+        try:
+            stamp = worker.progress.stat().st_mtime_ns
+        except FileNotFoundError:
+            stamp = None
+        if stamp is not None and stamp != worker.stamp:
+            worker.stamp = stamp
+            worker.last_progress = now
+        limit = self.startup_seconds if worker.stamp is None else self.stall_seconds
+        elapsed = now - (worker.started if worker.stamp is None else worker.last_progress)
+        if worker.stopping or elapsed < limit:
+            return False
+        self.log(f"worker stalled for {elapsed:.1f}s; stopping pid={worker.process.pid} {subject}")
+        worker.process.kill()
+        worker.stopping = True
+        return True
+
+    def tick_banners(self, dialogs, now):
+        """One extra worker per browser with a prompt. It takes no approval slot."""
+        if self.launch_banner is None:
+            return
+        for pid, worker in list(self.banners.items()):
+            code = worker.process.poll()
+            if code is None:
+                self.stop_if_stalled(worker, now, f"banner of {pid}")
+                continue
+            worker.progress.unlink(missing_ok=True)
+            del self.banners[pid]
+            if code:
+                self.banner_failures[pid] = self.banner_failures.get(pid, 0) + 1
+                self.log(f"banner worker pid={worker.process.pid} exited code={code}")
+            else:
+                self.banner_failures.pop(pid, None)
+        prompting = {pid for _, pid in dialogs}
+        for pid in prompting | set(self.banner_failures):
+            if self.banner_failures.get(pid, 0) >= 3:
+                if pid not in prompting:
+                    del self.banner_failures[pid]
+            elif pid not in self.banners:
+                progress = self.next_progress()
+                self.banners[pid] = Worker(self.launch_banner(pid, progress), progress, now, now)
 
     def tick(self, dialogs, now):
         dialogs = set(dialogs)
@@ -145,19 +198,7 @@ class Supervisor:
                 if code:
                     self.log(f"worker pid={worker.process.pid} exited code={code}; retrying hwnd={key[0]}")
                 continue
-            try:
-                stamp = worker.progress.stat().st_mtime_ns
-            except FileNotFoundError:
-                stamp = None
-            if stamp is not None and stamp != worker.stamp:
-                worker.stamp = stamp
-                worker.last_progress = now
-            limit = self.startup_seconds if worker.stamp is None else self.stall_seconds
-            elapsed = now - (worker.started if worker.stamp is None else worker.last_progress)
-            if not worker.stopping and elapsed >= limit:
-                self.log(f"worker stalled for {elapsed:.1f}s; stopping pid={worker.process.pid} hwnd={key[0]}")
-                worker.process.kill()
-                worker.stopping = True
+            if self.stop_if_stalled(worker, now, f"hwnd={key[0]}"):
                 self.legacy_first.add(key)
         for key in list(self.retry_at):
             if key not in dialogs and key not in self.workers:
@@ -173,20 +214,19 @@ class Supervisor:
             busy = {pid for _, pid in self.workers}
             key = min(waiting, key=lambda k: (k[1] in busy, self.retry_at.get(k, 0), k))
             waiting.remove(key)
-            # Windows can remove the empty temporary folder between prompts.
-            self.directory.mkdir(exist_ok=True)
-            self.sequence += 1
-            progress = self.directory / f"progress-{self.sequence}"
+            progress = self.next_progress()
             process = self.launch(key, progress, key in self.legacy_first)
             self.workers[key] = Worker(process, progress, now, now)
 
     def close(self):
-        for worker in self.workers.values():
+        workers = [*self.workers.values(), *self.banners.values()]
+        for worker in workers:
             if worker.process.poll() is None:
                 worker.process.kill()
-        for worker in self.workers.values():
+        for worker in workers:
             worker.process.wait(timeout=5)
         self.workers.clear()
+        self.banners.clear()
 
 
 def main():
@@ -231,27 +271,35 @@ def main():
         powershell = str(Path(os.environ["WINDIR"]) / "System32/WindowsPowerShell/v1.0/powershell.exe")
         watcher = Path(__file__).with_name("watcher.ps1")
 
-        def launch(key, progress, legacy_first):
+        def start(progress, *options):
             command = [powershell, "-NoProfile", "-Mta", "-ExecutionPolicy", "Bypass", "-File", str(watcher),
                        "-IntervalMs", str(args.IntervalMs), "-LogPath", str(args.LogPath),
                        "-BrowserProcess", ",".join(sorted(browsers)), "-ParentPid", str(os.getpid()),
-                       "-WorkerHwnd", str(key[0]), "-WorkerOwnerPid", str(key[1]), "-ProgressPath", str(progress)]
-            if args.Observe:
-                command.append("-Observe")
-            if legacy_first:
-                command.append("-LegacyFirst")
+                       "-ProgressPath", str(progress), *options]
             process = subprocess.Popen(command, creationflags=subprocess.CREATE_NO_WINDOW,
                                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             job.add(process)
+            return process
+
+        def launch(key, progress, legacy_first):
+            process = start(progress, "-WorkerHwnd", str(key[0]), "-WorkerOwnerPid", str(key[1]),
+                            *(["-Observe"] if args.Observe else []), *(["-LegacyFirst"] if legacy_first else []))
             log(f"worker started pid={process.pid} hwnd={key[0]} owner={key[1]} legacy_first={legacy_first}")
             return process
 
+        def launch_banner(pid, progress):
+            process = start(progress, "-BannerPid", str(pid))
+            log(f"banner worker started pid={process.pid} browser={pid}")
+            return process
+
         with tempfile.TemporaryDirectory(prefix="yesdev-workers-") as folder:
-            supervisor = Supervisor(folder, launch, log)
+            supervisor = Supervisor(folder, launch, log, launch_banner=None if args.Observe else launch_banner)
             log(f"supervisor started pid={os.getpid()} interval={args.IntervalMs}ms")
             try:
                 while not parent or windows.kernel.WaitForSingleObject(parent, 0) == 258:
-                    supervisor.tick(windows.dialogs(browsers), time.monotonic())
+                    dialogs = windows.dialogs(browsers)
+                    supervisor.tick(dialogs, time.monotonic())
+                    supervisor.tick_banners(dialogs, time.monotonic())
                     time.sleep(args.IntervalMs / 1000)
                 exit_reason = "tray_process_exited"
             finally:
