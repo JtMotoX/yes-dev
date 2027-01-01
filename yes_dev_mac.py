@@ -453,12 +453,25 @@ class YesDev(rumps.App):
             args += ["--hold", "--prime"]
             if self.cfg.get("relay_keep_open"):
                 args.append("--keep-open")
+            if self.cfg.get("relay_first_click"):
+                args.append("--first-click")
         try:
-            self.relay = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            self.relay = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+                                          stderr=subprocess.DEVNULL)
             log(f"relay started pid={self.relay.pid}")
         except Exception as exc:
             log(f"relay failed to start: {exc!r}")
             self.health.stopped("relay")
+
+    def tell_relay(self, order: str) -> None:
+        """Change the running relay without dropping its connection. A new one is told at its start."""
+        if self.relay is None or self.relay.poll() is not None:
+            return
+        try:
+            self.relay.stdin.write(order.encode() + b"\n")
+            self.relay.stdin.flush()
+        except OSError as exc:
+            log(f"relay did not take {order!r}: {exc!r}")
 
     def stop_relay(self) -> None:
         proc, self.relay = self.relay, None
@@ -495,7 +508,8 @@ class YesDev(rumps.App):
             return "Fast focus: " + status["last_error"]
         if status.get("state") == "listening" and self.relay.poll() is None:
             held = " · Chrome connection held" if status.get("held") else ""
-            return f"Fast focus: ready{held} · {status.get('connections', 0)} connected"
+            click = " · first click on" if status.get("first_click") else ""
+            return f"Fast focus: ready{held}{click} · {status.get('connections', 0)} connected"
         return "Fast focus: starting — check the relay log if this persists"
 
     # ---------- background loop ----------
@@ -915,6 +929,8 @@ class YesDev(rumps.App):
                ("relay_enabled", "relay_port", "relay_profile", "relay_hold", "relay_keep_open")):
             self.stop_relay()
             self._relay_retry_at = 0
+        elif old.get("relay_first_click") != values["relay_first_click"]:
+            self.tell_relay("first-click " + ("on" if values["relay_first_click"] else "off"))
         self.sync_guard()
         self.sync_menu_bar()
         self.refresh()

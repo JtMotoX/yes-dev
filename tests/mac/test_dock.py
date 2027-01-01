@@ -322,7 +322,7 @@ class SettingsWindowTests(unittest.TestCase):
         values = {"notify_style": "none", "burst_action": "stop"}
         for key in self.settings.fields:
             if key in ("poll_ms", "arm_minutes", "burst_limit", "relay_port", "relay_profile",
-                       "relay_keep_open", "focus_mode", "start_at_login"):
+                       "relay_keep_open", "relay_first_click", "focus_mode", "start_at_login"):
                 continue
             with self.subTest(key=key):
                 before = dict(self.owner.cfg)
@@ -344,13 +344,16 @@ class SettingsWindowTests(unittest.TestCase):
         self.click("start_at_login", 1)
         self.assertIs(self.owner.apply_settings.call_args.args[1], True)
 
-    def test_no_longer_holding_the_connection_unticks_keeping_the_browser_open(self):
+    def test_no_longer_holding_the_connection_unticks_what_needs_it(self):
         self.owner.cfg.update(quiet_focus=True, relay_enabled=True, relay_hold=True, relay_keep_open=True)
         self.settings.load(self.settings.fields)
+        self.click("relay_first_click", 1)
+        self.assertTrue(self.owner.cfg["relay_first_click"])
         self.click("relay_hold", 0)
-        self.assertFalse(self.owner.cfg["relay_keep_open"])
-        self.assertFalse(self.settings.fields["relay_keep_open"].state())
-        self.assertFalse(self.settings.fields["relay_keep_open"].isEnabled())
+        for key in ("relay_keep_open", "relay_first_click"):
+            self.assertFalse(self.owner.cfg[key])
+            self.assertFalse(self.settings.fields[key].state())
+            self.assertFalse(self.settings.fields[key].isEnabled())
 
     def test_typing_applies_when_it_is_finished(self):
         for finish in (lambda: self.real.makeFirstResponder_(self.settings.fields["burst_limit"]),    # Tab

@@ -130,10 +130,11 @@ class SettingsWindow:
         self.label(focus, "Quiet focus returns you to your previous app after Chrome opens a prompt.\n"
                    "Fast focus shortens the interruption for tools using the address below.",
                    22, 361, 574, 52, secondary=True)
-        self.label(focus, "Chrome or Brave data folder", 22, 328, 570, 22, bold=True)
+        self.label(focus, "Chrome, Edge or Brave data folder", 22, 328, 570, 22, bold=True)
         path = self.textfield(focus, "relay_profile", 22, 293, 467, 26)
         path.setToolTip_("The data folder contains Local State and DevToolsActivePort, not the Default subfolder. "
-                         "Brave's is ~/Library/Application Support/BraveSoftware/Brave-Browser.")
+                         "In ~/Library/Application Support, Edge's is Microsoft Edge and Brave's is "
+                         "BraveSoftware/Brave-Browser.")
         self.browse_button = self.button(focus, "Choose…", "browse:", 498, 291, 100, 30)
         self.label(focus, "Choose the folder containing the browser’s Local State file.",
                    22, 264, 576, 22, secondary=True)
@@ -148,6 +149,11 @@ class SettingsWindow:
             "Opens the browser hidden when Yes, Dev starts, reopens it after you quit it, and "
             "reconnects if the connection drops, so agents can still use it while the Mac is "
             "locked. Turn this off to keep the browser closed.")
+        self.checkbox(focus, "relay_first_click", "First click works in background browser windows", 42, 138)
+        self.fields["relay_first_click"].setToolTip_(
+            "Otherwise the first click only brings the window forward, and a second one pauses the "
+            "video or presses the button. With this on, a click meant to bring the window forward "
+            "also presses what is under the pointer.")
         self.label(focus, "Connection address", 22, 106, 176, 22, bold=True)
         self.address = self.label(focus, "", 202, 106, 246, 22)
         self.address.setSelectable_(True)
@@ -268,7 +274,8 @@ class SettingsWindow:
         for field in (self.fields["relay_profile"], self.fields["relay_port"], self.fields["relay_hold"],
                       self.browse_button, self.copy_button):
             field.setEnabled_(active)
-        self.fields["relay_keep_open"].setEnabled_(active and bool(self.fields["relay_hold"].state()))
+        for key in ("relay_keep_open", "relay_first_click"):
+            self.fields[key].setEnabled_(active and bool(self.fields["relay_hold"].state()))
 
     def refresh_status(self):
         # The port in effect, not one that is still being typed.
@@ -323,7 +330,8 @@ class SettingsWindow:
         login = values.pop("start_at_login")
         values["quiet_focus"] = mode != "off"
         values["relay_enabled"] = mode == "relay"
-        values["relay_keep_open"] = values["relay_keep_open"] and values["relay_hold"]
+        for key in ("relay_keep_open", "relay_first_click"):
+            values[key] = values[key] and values["relay_hold"]
         return validate(values), login
 
     def changed(self, key):

@@ -402,9 +402,10 @@ def main():
     app = NSRunningApplication.runningApplicationWithProcessIdentifier_(opts.browser_pid)
     browser = identity(app)
     bundle = str(app.bundleIdentifier()) if browser is not None else ""
-    if bundle not in normal.wm.CHROME_BUNDLES + normal.wm.BRAVE_BUNDLES:
-        parser.error("browser PID must identify a running Chrome or Brave variant")
-    opts.watch_pid, opts.include_edge = [opts.browser_pid], False
+    if bundle not in normal.wm.CHROME_BUNDLES + normal.wm.EDGE_BUNDLES + normal.wm.BRAVE_BUNDLES:
+        parser.error("browser PID must identify a running Chrome, Edge or Brave variant")
+    opts.watch_pid = [opts.browser_pid]
+    opts.include_edge = bundle in normal.wm.EDGE_BUNDLES
     opts.include_brave = bundle in normal.wm.BRAVE_BUNDLES
     if not normal.is_trusted():
         parser.error("Accessibility permission is required")

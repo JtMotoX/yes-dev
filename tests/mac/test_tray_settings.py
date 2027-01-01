@@ -263,6 +263,14 @@ class TraySettingsTests(unittest.TestCase):
                 self.app.start_relay()
                 self.assertEqual("--keep-open" in started.call_args.args[0], expected)
 
+    def test_first_click_reaches_the_relay_only_with_a_held_connection(self):
+        for hold, first, expected in ((True, True, True), (True, False, False), (False, True, False)):
+            with self.subTest(hold=hold, first=first), patch.object(tray.subprocess, "Popen") as started:
+                self.app.relay, self.app._relay_retry_at = None, 0
+                self.app.cfg.update(relay_hold=hold, relay_first_click=first)
+                self.app.start_relay()
+                self.assertEqual("--first-click" in started.call_args.args[0], expected)
+
     def test_changing_keep_open_restarts_the_relay(self):
         self.app.proc = Mock()
         self.app.proc.poll.return_value = None
@@ -270,6 +278,27 @@ class TraySettingsTests(unittest.TestCase):
             self.app.apply_settings({**self.app.cfg, "relay_keep_open": True}, False)
         stopped.assert_called_once()
 
+    def test_changing_first_click_tells_the_running_relay_and_keeps_its_connection(self):
+        self.app.proc, self.app.relay = Mock(), Mock()
+        self.app.proc.poll.return_value = self.app.relay.poll.return_value = None
+        with patch.object(self.app, "stop_relay") as stopped, patch.object(self.app, "sync_guard"):
+            for on, order in ((True, b"first-click on\n"), (False, b"first-click off\n")):
+                self.app.relay.stdin.write.reset_mock()
+                self.app.apply_settings({**self.app.cfg, "relay_first_click": on}, False)
+                self.app.relay.stdin.write.assert_called_once_with(order)
+            self.app.relay.stdin.write.side_effect = BrokenPipeError     # it is just quitting
+            self.app.apply_settings({**self.app.cfg, "relay_first_click": True}, False)
+        stopped.assert_not_called()
+
+    def test_the_status_says_when_the_first_click_works(self):
+        self.app.cfg.update(relay_enabled=True)
+        self.app.relay = Mock()
+        self.app.relay.poll.return_value = None
+        for on in (True, False):
+            report = {"state": "listening", "held": True, "first_click": on, "connections": 0}
+            with patch.object(self.app, "guard_wanted", return_value=True), \
+                 patch.object(self.app, "relay_report", return_value=report):
+                self.assertEqual("first click on" in self.app.relay_status_text(), on)
 
     def test_an_engine_that_keeps_dying_needs_the_user_and_one_told_to_stop_does_not(self):
         died = Mock(pid=1)

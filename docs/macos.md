@@ -96,6 +96,7 @@ Open **Settings… > Focus & connection**. All focus options are off by default.
 | Fast focus via local relay | Prepare a short focus-return window before a client connection triggers the prompt. Clients must use the relay address. |
 | Keep one Chrome connection open | With Fast focus, hold an approved Chrome connection and share it among clients. |
 | Keep the browser open and connected | With the held connection, open the browser hidden when needed and reconnect when the connection is lost. |
+| First click works in background browser windows | With the held connection, let the first click in a window that is not in front reach the page. |
 
 The focus helpers run only while approval is active. Turning approval off,
 pausing, or choosing Observe only stops the relay and disconnects its clients.
@@ -120,7 +121,9 @@ Chrome at `chrome://inspect/#remote-debugging`.
 
 For Brave, choose `~/Library/Application Support/BraveSoftware/Brave-Browser`,
 enable Remote Debugging at `brave://inspect/#remote-debugging`, and select **Also
-approve Brave requests**. The relay serves one browser at a time.
+approve Brave requests**. For Edge, choose `~/Library/Application Support/Microsoft
+Edge`, enable it at `edge://inspect/#remote-debugging`, and select **Also approve
+Microsoft Edge requests**. The relay serves one browser at a time.
 
 Use the connection address shown in Settings, normally
 `http://127.0.0.1:9333`, for the client's browser URL. For example, Playwright's
@@ -188,6 +191,22 @@ browser closed. It needs the browser's standard data folder. Combined with **Sta
 Yes, Dev when I log in**, the connection is there after every login.
 
 A connection lost while the Mac is locked comes back only after the unlock.
+
+Tick **First click works in background browser windows** to pause a video or press a
+button in a browser window that is not in front with one click, as on Windows. macOS
+normally uses that click only to bring the window forward: Chromium ignores it unless a
+debugger is attached to the tab. With this on, Yes, Dev attaches to the tab each window
+shows, and lets go when you switch to another. Good to know:
+
+- A click meant to bring the window forward also presses what is under the pointer.
+- After you switch tabs it can take a second. The option itself applies at once, over the
+  open connection.
+- Nothing runs in the page, and the browser can still unload tabs to save memory. It
+  skips some preloading for the tab you see, so a page can open slightly slower.
+- It depends on how Chromium treats debugged tabs, so a browser update can end it. It
+  needs a version from mid-2026 or later. Checked with Brave 159, not yet with Chrome or Edge.
+- While an agent is connected, the first click may work without this too. Settings says
+  **first click on** when it is Yes, Dev that does it.
 
 Message ids are renumbered per client, so nothing in flight for a client that
 left reaches the next one. When a client leaves, the relay undoes what it

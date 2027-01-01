@@ -77,6 +77,10 @@ class SettingsTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate({**DEFAULTS, "relay_keep_open": "yes"})
 
+    def test_first_click_is_off_by_default_even_for_existing_settings(self):
+        self.assertIs(DEFAULTS["relay_first_click"], False)
+        self.assertFalse(normalize({"relay_enabled": True, "relay_hold": True})["relay_first_click"])
+
 
 if __name__ == "__main__":
     unittest.main()

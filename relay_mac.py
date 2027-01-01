@@ -12,12 +12,14 @@ import os
 from pathlib import Path
 import re
 import signal
+import stat
 import sys
 import tempfile
 import time
 import uuid
 
 from cdp_relay import LaunchPrimer, Relay, read_endpoint
+from first_click import FirstClick
 from keep_open import ConnectionKeeper
 from platform_mac import DATA_DIR, helper_command, seconds_since_press
 
@@ -329,6 +331,23 @@ def folder_blocked(profile):
     return False
 
 
+async def read_orders(obey):
+    """Pass each line the tray writes to our stdin to obey(). Nothing to do without a pipe."""
+    if sys.stdin is None or not stat.S_ISFIFO(os.fstat(sys.stdin.fileno()).st_mode):
+        return None
+    reader = asyncio.StreamReader()
+    transport, _ = await asyncio.get_running_loop().connect_read_pipe(
+        lambda: asyncio.StreamReaderProtocol(reader), sys.stdin)
+
+    async def listen():
+        try:
+            while line := await reader.readline():
+                obey(line.decode(errors="replace").strip())
+        finally:
+            transport.close()
+    return asyncio.create_task(listen())
+
+
 async def run(args):
     status = Status(args.status_path)
     focus = MacFocus(args.profile, args.log_path.with_name("relay-focus.log"))
@@ -341,12 +360,17 @@ async def run(args):
         relay = Relay(args.profile, focus, args.port, status, hold=args.hold, blocked=locked_reason)
         held = relay.held
     stopping = asyncio.Event()
+    wake = asyncio.Event()           # look again now, not at the next second
+    def stop():
+        stopping.set()
+        wake.set()
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
-        loop.add_signal_handler(sig, stopping.set)
+        loop.add_signal_handler(sig, stop)
     # The supervisor's pid when it passed one; see watcher_mac.Engine.
     parent = args.parent_pid or os.getppid()
     primer = priming = None
+    clicks = clicking = orders = None
     reported = None
     try:
         await relay.start()
@@ -368,6 +392,15 @@ async def run(args):
                     LOGGER.warning("Keep open needs the browser's standard data folder; connecting as usual")
                 primer = LaunchPrimer(held, current_endpoint, endpoint_pid,
                                       front_pid_with_window, idle_seconds)
+        if relay is held:
+            clicks = FirstClick(relay, args.first_click)
+            def obey(order):
+                if order in ("first-click on", "first-click off"):
+                    clicks.enabled = order.endswith("on")
+                    wake.set()
+            orders = await read_orders(obey)
+        elif args.first_click:
+            LOGGER.warning("First click needs --hold and Python 3.11 or later")
         while not stopping.is_set():
             if args.exit_with_parent and os.getppid() != parent:
                 break
@@ -375,22 +408,26 @@ async def run(args):
             # approved; run it beside the loop so the parent check carries on.
             if primer is not None and (priming is None or priming.done()):
                 priming = asyncio.create_task(primer.tick())
+            if clicks is not None and (clicking is None or clicking.done()):
+                clicking = asyncio.create_task(clicks.tick())
             problem = "folder" if folder_blocked(args.profile) else getattr(primer, "problem", "")
             if problem != reported:
                 reported = problem
                 status(problem=problem)
             try:
-                await asyncio.wait_for(stopping.wait(), 1)
+                await asyncio.wait_for(wake.wait(), 1)
             except asyncio.TimeoutError:
                 pass
+            wake.clear()
     except Exception as exc:
         status(state="error", last_error=str(exc))
         LOGGER.exception("Relay stopped")
         return 1
     finally:
-        if priming is not None and not priming.done():
-            priming.cancel()
-            await asyncio.gather(priming, return_exceptions=True)
+        for task in (priming, clicking, orders):
+            if task is not None and not task.done():
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
         await relay.close()
     return 0
 
@@ -415,6 +452,10 @@ def main():
     p.add_argument("--keep-open", action="store_true",
                    help="with --hold and --prime, also open the browser hidden when it is not "
                         "running, and reconnect whenever the connection is lost")
+    p.add_argument("--first-click", action="store_true",
+                   help="with --hold, stay attached to the tab each window shows, so the first "
+                        "click in a background window reaches the page; \"first-click on\" or "
+                        "\"first-click off\" on stdin changes it while running")
     a = p.parse_args()
     if not 1024 <= a.port <= 65535:
         p.error("port must be between 1024 and 65535")

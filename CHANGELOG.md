@@ -5,6 +5,12 @@ measured - the numbers are from this repo's own runs, not estimates.
 
 ## Unreleased
 
+### macOS: the first click works in background browser windows
+
+A new option under **Keep one browser connection open** lets one click pause a video or
+press a button in a browser window that is not in front, as on Windows. Off by default,
+and checked with Brave 159. Fast focus now also accepts Microsoft Edge.
+
 ### macOS: the browser is back sooner after you quit it
 
 With **Keep the browser open and connected**, YesDev now reopens the browser about 5
